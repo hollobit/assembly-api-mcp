@@ -10,7 +10,7 @@ import { type ApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
 import { fetchAllRows, INCOMPLETE_NOTICE } from "../shared/fetch-all.js";
 import { ageForDate, termStartYear } from "../shared/terms.js";
-import { todayKst } from "./session-schedule.js";
+import { monthPrefixes, monthSpan, todayKst } from "./session-schedule.js";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -150,20 +150,15 @@ const MAX_DAILY_QUERIES = 14;
 /** 이 개월 수까지는 월별로 조회한다 */
 const MAX_MONTHLY_QUERIES = 6;
 
-function daysBetween(from: string, to: string): readonly string[] {
-  const start = Date.parse(`${from}T00:00:00Z`);
-  const count = Math.round((Date.parse(`${to}T00:00:00Z`) - start) / DAY_MS) + 1;
-  return Array.from({ length: Math.max(count, 0) }, (_, i) => new Date(start + i * DAY_MS).toISOString().slice(0, 10));
+/** 두 날짜 사이의 일수(양 끝 포함). 계산만 한다. */
+function daySpan(from: string, to: string): number {
+  const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
+  return Number.isFinite(days) ? Math.max(days, 0) : 0;
 }
 
-function monthsBetween(from: string, to: string): readonly string[] {
-  const [fy, fm] = from.split("-").map(Number);
-  const [ty, tm] = to.split("-").map(Number);
-  const count = (ty - fy) * 12 + (tm - fm) + 1;
-  return Array.from({ length: Math.max(count, 0) }, (_, i) => {
-    const index = fm - 1 + i;
-    return `${String(fy + Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, "0")}`;
-  });
+function daysBetween(from: string, count: number): readonly string[] {
+  const start = Date.parse(`${from}T00:00:00Z`);
+  return Array.from({ length: count }, (_, i) => new Date(start + i * DAY_MS).toISOString().slice(0, 10));
 }
 
 /**
@@ -181,10 +176,16 @@ export function meetingPeriod(params: MeetingParams, today: string = todayKst())
   const isDay = (value: string | undefined): value is string => value !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(value);
   if (!isDay(from) || !isDay(to) || from >= to) return { confDates: [from] };
 
-  const days = daysBetween(from, to);
-  if (days.length <= MAX_DAILY_QUERIES) return { confDates: days, from, to };
-  const months = monthsBetween(from, to);
-  return { confDates: months.length <= MAX_MONTHLY_QUERIES ? months : [from.slice(0, 4)], from, to };
+  // 목록을 만들기 전에 일수·개월 수부터 계산한다 (아주 긴 기간으로 메모리를 쓰게 하지 못하도록)
+  const dayCount = daySpan(from, to);
+  if (dayCount <= MAX_DAILY_QUERIES) return { confDates: daysBetween(from, dayCount), from, to };
+  return {
+    confDates: monthSpan(from, to) <= MAX_MONTHLY_QUERIES
+      ? monthPrefixes(from, to, MAX_MONTHLY_QUERIES)
+      : [from.slice(0, 4)],
+    from,
+    to,
+  };
 }
 
 async function handleAgendaMeetings(

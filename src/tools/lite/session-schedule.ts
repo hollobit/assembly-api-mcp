@@ -82,20 +82,21 @@ export function resolvePeriod(
   return { from, to };
 }
 
-/** 기간에 걸친 월 접두(YYYY-MM) 목록 */
-export function monthPrefixes(from: string, to: string): readonly string[] {
-  const result: string[] = [];
-  let year = Number(from.slice(0, 4));
-  let month = Number(from.slice(5, 7));
-  const end = to.slice(0, 7);
-  for (;;) {
-    const prefix = `${year}-${String(month).padStart(2, "0")}`;
-    if (prefix > end) break;
-    result.push(prefix);
-    month += 1;
-    if (month > 12) { month = 1; year += 1; }
-  }
-  return result;
+/** 두 날짜(YYYY-MM…)에 걸친 개월 수. 계산만 하고 목록은 만들지 않는다. */
+export function monthSpan(from: string, to: string): number {
+  const months = (Number(to.slice(0, 4)) - Number(from.slice(0, 4))) * 12
+    + (Number(to.slice(5, 7)) - Number(from.slice(5, 7))) + 1;
+  return Number.isFinite(months) ? Math.max(months, 0) : 0;
+}
+
+/** 기간에 걸친 월 접두(YYYY-MM) 목록. 개월 수를 먼저 계산해 limit까지만 만든다. */
+export function monthPrefixes(from: string, to: string, limit: number = MAX_RANGE_MONTHS): readonly string[] {
+  const startYear = Number(from.slice(0, 4));
+  const startMonth = Number(from.slice(5, 7));
+  return Array.from({ length: Math.min(monthSpan(from, to), limit) }, (_, i) => {
+    const index = startMonth - 1 + i;
+    return `${String(startYear + Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, "0")}`;
+  });
 }
 
 function formatScheduleRow(row: Row): Record<string, unknown> {
@@ -159,12 +160,14 @@ export async function handleSchedule(
   if (params.lang === "en") return handleEnglishSchedule(api, params, pageSize);
 
   const period = resolvePeriod(params);
-  const prefixes = monthPrefixes(period.from, period.to);
-  if (prefixes.length > MAX_RANGE_MONTHS) {
+  // 목록을 만들기 전에 개월 수부터 확인한다 (아주 긴 기간으로 메모리를 쓰게 하지 못하도록)
+  const months = monthSpan(period.from, period.to);
+  if (months > MAX_RANGE_MONTHS) {
     throw new Error(
-      `조회 기간이 너무 깁니다 (${prefixes.length}개월). 최대 ${MAX_RANGE_MONTHS}개월까지 조회할 수 있습니다.`,
+      `조회 기간이 너무 깁니다 (${String(months)}개월). 최대 ${MAX_RANGE_MONTHS}개월까지 조회할 수 있습니다.`,
     );
   }
+  const prefixes = monthPrefixes(period.from, period.to);
 
   // 하루만 조회하면 일 단위 접두로, 그 외에는 월 단위로 받는다
   const queries = period.from === period.to ? [period.from] : prefixes;
