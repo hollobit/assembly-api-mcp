@@ -72,6 +72,9 @@ export function registerCommitteeDetailTool(
 
         let members: readonly Record<string, unknown>[] = [];
         let amendmentTargets: readonly Record<string, unknown>[] = [];
+        // 실패한 부가 조회. 빈 결과와 구분해 알린다.
+        const sectionErrors: Record<string, string> = {};
+        const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
         // 위원회 지정 시 위원 명단 + 개정대상 법률 현황을 병렬 조회
         if (params.committee_name && committees.length > 0) {
@@ -87,10 +90,7 @@ export function registerCommitteeDetailTool(
           }
 
           // 개정대상 법률 현황
-          parallelFetches.push(
-            api.fetchOpenAssembly("CLAWSTATE", { pSize })
-              .catch(() => ({ rows: [] as readonly Record<string, unknown>[] })),
-          );
+          parallelFetches.push(api.fetchOpenAssembly("CLAWSTATE", { pSize }));
 
           const [memberResult, amendmentResult] = await Promise.allSettled(parallelFetches);
 
@@ -108,8 +108,14 @@ export function registerCommitteeDetailTool(
             }));
           }
 
+          if (shouldIncludeMembers && memberResult.status === "rejected") {
+            sectionErrors.members = reason(memberResult.reason);
+          }
+
           if (amendmentResult.status === "fulfilled") {
             amendmentTargets = amendmentResult.value.rows;
+          } else {
+            sectionErrors.amendment_targets = reason(amendmentResult.reason);
           }
         } else if (shouldIncludeMembers && committees.length > 0) {
           const memberParams: Record<string, string | number> = { pSize: ALL_MEMBERS_FETCH_SIZE };
@@ -135,8 +141,8 @@ export function registerCommitteeDetailTool(
           try {
             const resourceResult = await api.fetchOpenAssembly("nbiwfpqbaipwgkhfr", { pSize });
             resources = resourceResult.rows;
-          } catch {
-            /* 자료실 조회 실패 무시 */
+          } catch (err: unknown) {
+            sectionErrors.resources = reason(err);
           }
         }
 
@@ -145,6 +151,9 @@ export function registerCommitteeDetailTool(
           committees: formatted,
         };
 
+        if (Object.keys(sectionErrors).length > 0) {
+          response.section_errors = sectionErrors;
+        }
         if (members.length > 0) {
           response.members = members;
           response.member_count = members.length;

@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-29
+
+1.0.0에서 남겨 둔 항목을 정리했습니다. 도구 이름과 Lite 6 / Full 11 구성은 그대로입니다.
+
+### Fixed
+
+- **위원회 대안 검색**: `assembly_bill(bill_type="alternative")`가 법안명을 전달하지 않아 무관한 고정 목록(33건)을 돌려주던 문제. 의안정보 통합 API로 바꿔 법안명·위원회·대수로 거릅니다.
+- **날짜 범위 회의록**: 달이나 해를 넘기는 범위(`이번주` 등)에서 빈 결과가 나오던 문제. 2주 이내는 날짜별, 6개월 이내는 월별로 조회합니다.
+- **위원 명단**: `committee_detail(committee_name=…, include_members=true)`가 명단을 돌려주지 않던 문제.
+- **세션별 로그**: 원격 서버에서 로그 알림이 마지막에 접속한 클라이언트에게만 가던 문제. 도구를 호출한 세션에만 전달합니다.
+- **응답 시간 제한**: 응답 헤더만 오고 본문이 멈추는 경우에도 10초 제한이 적용됩니다.
+- **CLI**: `lawmaking --diff`가 무시되던 문제, `recent`·`cross`가 대수를 고정해 쓰던 문제, 한글 표의 열이 어긋나던 문제.
+- 키 자리에 자리표시자(`${user_config.api_key}`, `YOUR_API_KEY` 등)가 그대로 오면 키가 없는 것으로 다룹니다. Claude Code 플러그인에서 키를 비워 둬도 동작합니다.
+- 아주 긴 날짜 범위를 주면 목록을 먼저 만든 뒤 한도를 검사하던 문제.
+
+### Added
+
+- `assembly_bill`의 `bill_type`: `government`(정부 제출), `all`(의원·위원장·정부 모두). 기본 검색(의원 발의안) 결과에는 범위를 넓히는 호출이 `next`로 붙습니다.
+- CLI가 npm 패키지에 포함됩니다: `npx -y assembly-api-mcp cli <명령>`. `tools`, `call <도구> --인자 값`으로 MCP 도구를 같은 응답 형식으로 실행합니다. 종료 코드 0(성공)/1(조회 실패)/2(사용법 오류).
+- `npx -y assembly-api-mcp --version`.
+- 원격 서버 운영 설정: `SHARE_SERVER_KEY`, `TRUST_PROXY`, `MAX_SESSIONS`, `MAX_SESSIONS_PER_IP`, `REQUESTS_PER_MINUTE`. 주소별 요청 수 제한(기본 분당 120건, 초과 시 429와 `Retry-After`)과 주소별 세션 수 제한(기본 20)을 둡니다.
+- 서버 키를 빌려 쓰는 접속에는 instructions로 한도 공유를 알립니다.
+- `/health` 응답에 `version`.
+- OpenAPI 스펙에 400·429 응답.
+
+### Changed
+
+- 원격 서버의 모든 세션이 캐시를 함께 씁니다. 캐시에는 개수(500)와 크기(약 24MB) 상한이 있습니다. 서버 시작 때의 사전 로드가 실제 세션에 쓰입니다.
+- CLI `lawmaking`의 `--key`는 모든 종류에서 검색어입니다. 입법예고 차수는 `--diff`로 줍니다.
+- 설정 로더와 HTTP 서버 코드를 정리했습니다 (`src/http/`, `src/cli/`). `loadRemoteConfig()`는 전송 방식만 다른 `loadConfig()`입니다.
+- CI가 테스트 코드까지 타입 검사합니다 (`npm run typecheck`). 플러그인 스캐너 액션을 현재 버전으로 올렸습니다.
+- 문서에서 확인되지 않은 호출 한도 수치(월 10,000건)를 뺐습니다.
+
 ## [1.0.0] - 2026-12-29
 
 "쉬운 설치, 믿을 수 있는 응답" 릴리스. 도구 이름과 Lite 6개 / Full 11개 구성은 그대로입니다. 응답 형식과 REST API 응답이 바뀌었으니 [MIGRATION.md](../MIGRATION.md#v07--v10)를 확인하세요.

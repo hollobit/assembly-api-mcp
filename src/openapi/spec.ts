@@ -124,6 +124,13 @@ const RESPONSES = {
   },
 } as const;
 
+/** 자주 나오는 오류 상태는 따로 적어 둔다 (본문 형식은 default와 같다) */
+const OPERATION_RESPONSES = {
+  ...RESPONSES,
+  "400": { ...RESPONSES.default, description: "인자가 빠졌거나 올바르지 않음 (MISSING_PARAMETER, INVALID_PARAMETER)." },
+  "429": { ...RESPONSES.default, description: "요청이 너무 많음 (RATE_LIMITED). Retry-After 헤더의 초만큼 기다린 뒤 다시 호출한다." },
+} as const;
+
 export function generateOpenApiSpec(
   baseUrl: string,
   profile: RouteProfile,
@@ -139,7 +146,7 @@ export function generateOpenApiSpec(
           description: `${route.summary}. MCP 도구 ${route.tool}와 같은 결과를 돌려준다.`,
           operationId: route.operationId,
           parameters: toolParams(runner, route),
-          responses: RESPONSES,
+          responses: OPERATION_RESPONSES,
           security: [{}, { apiKeyHeader: [] }],
         },
       },

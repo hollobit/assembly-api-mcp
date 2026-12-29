@@ -6,12 +6,12 @@
 
 ## 도구 범례
 
-> v1.0.0 기준. 인증키 없이도 쓸 수 있지만 체험 모드에서는 호출당 5건만 조회되므로, 목록을 모아 집계하는 질문에는 무료 인증키가 필요합니다.
+> v1.0.0 기준. 로컬 설치는 인증키가 없으면 체험 모드라 호출당 5건만 조회되므로, 목록을 모아 집계하는 질문에는 무료 인증키가 필요합니다. 공개 원격 서버는 키가 없으면 운영자의 공용 키로 조회하며, 호출 한도를 다른 사용자와 함께 씁니다.
 
 | 도구 | 모드 | 설명 | v0.3 대응 |
 |------|------|------|----------|
 | `assembly_member` | Lite/Full | 의원 검색+분석 (1명이면 인적사항, analyze=true면 발의법안·최근 표결·경력까지) | search_members + analyze_legislator |
-| `assembly_bill` | Lite/Full | 의안 검색+상세+추적+통계 (keyword 검색, bill_id 상세, keywords 추적, mode=stats 통계) | search_bills + track_legislation |
+| `assembly_bill` | Lite/Full | 의안 검색+상세+추적+통계 (keyword 검색, bill_id 상세, keywords 추적, mode=stats 통계, bill_type으로 위원회 대안·정부 제출안) | search_bills + track_legislation |
 | `assembly_session` | Lite/Full | 일정+회의록+표결 (type=schedule/meeting/vote) | get_schedule + search_meetings + get_votes |
 | `assembly_org` | Lite/Full | 위원회+청원+입법예고+보도자료+국민참여입법센터 (type=committee/petition/legislation_notice/press/lawmaking) | get_committees + search_petitions + get_legislation_notices |
 | `discover_apis` | Lite/Full | 내장 카탈로그(281개 API) 탐색 | (변경 없음) |
@@ -57,7 +57,7 @@
 | 16 | "의안번호 2200001 법안의 상세 내용 알려줘" | `assembly_bill` | bill_id로 특정 의안 상세 조회 |
 | 17 | "이번 정기국회에서 처리된 법안 목록 보여줘" | `assembly_bill` | status="processed"로 처리 완료 법안 검색 |
 | 18 | "반도체 특별법 관련 법안이 있어?" | `assembly_bill` | keyword="반도체"로 검색, 관련 의안 목록 확인 |
-| 19 | "의원입법과 정부입법 비율이 어떻게 돼?" | `assembly_bill` | 전체 법안 조회 후 제안주체별 분류·비율 산출 |
+| 19 | "의원입법과 정부입법 비율이 어떻게 돼?" | `assembly_bill` | mode="stats"의 발의주체별 통계로 비율 산출 |
 | 20 | "기후변화 대응 관련 법안 중 위원회 심사를 통과한 건?" | `assembly_bill` | keyword="기후" + 상태별 필터링으로 심사 진행 상황 확인 |
 
 ---
@@ -167,7 +167,7 @@
 | 72 | "현재 입법예고 중인 법안 목록 알려줘" | `assembly_org` | 입법예고 진행 중인 법안 목록 조회 |
 | 73 | "교육기본법 개정안의 심사 경과 상세히 알려줘" | `bill_detail` + `bill_detail` | 심사 정보 + 처리 이력 결합으로 상세 경과 |
 | 74 | "법안이 발의에서 본회의 통과까지 평균 얼마나 걸려?" | `assembly_bill` + `bill_detail` | 처리 완료 법안들의 소요 기간 평균 산출 |
-| 75 | "위원회 대안으로 폐기된 법안 사례 알려줘" | `assembly_bill` + `bill_detail` | 대안반영폐기 법안 검색 후 심사 과정 확인 |
+| 75 | "위원회 대안으로 폐기된 법안 사례 알려줘" | `assembly_bill` + `bill_detail` | 대안반영폐기 법안 검색 후 심사 과정 확인. 위원회 대안은 bill_type="alternative"로 검색 |
 | 76 | "이번 회기에 철회된 법안이 있어?" | `assembly_bill` | status="processed"로 조회한 뒤 처리상태가 철회인 건 확인 |
 | 77 | "정부 제출 법안과 의원 발의 법안의 가결률 비교해줘" | `assembly_bill` + `bill_detail` | 제안주체별 가결률 산출·비교 |
 | 78 | "수정안이 가결된 최근 본회의 사례 알려줘" | `assembly_session` + `bill_detail` | 수정안 표결 건 검색 후 상세 확인 |
@@ -221,4 +221,4 @@
 3. **discover_apis로 281개 API를 탐색**하면, 기본 도구로 커버되지 않는 데이터도 query_assembly를 통해 직접 조회할 수 있습니다. 필요한 인자도 함께 알려 줍니다.
 4. **Full 모드를 사용하면** 의안 상세, 심사 정보, 청원, 예산, 연구보고서 등 추가 도구를 활용할 수 있습니다.
 5. **시기를 특정하면 더 정확합니다.** "22대 국회", "이번 정기국회", "최근 3개월" 등 기간을 명시하세요.
-6. **응답의 `status`를 보고 판단합니다.** `NOT_FOUND`는 자료가 없다는 뜻이고, `LIMITED`는 체험 모드라 일부만 받았다는 뜻입니다. 오류 코드는 조회하지 못했다는 뜻이므로 "없다"는 답으로 받아들이면 안 됩니다.
+6. **응답의 `status`를 보고 판단합니다.** `NOT_FOUND`는 자료가 없다는 뜻이고, `LIMITED`는 체험 모드라 일부만 받았다는 뜻입니다. `INCOMPLETE`는 일부 조회가 실패했다는 뜻입니다. 오류 코드는 조회하지 못했다는 뜻이므로 "없다"는 답으로 받아들이면 안 됩니다.

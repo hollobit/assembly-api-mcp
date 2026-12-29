@@ -218,6 +218,16 @@ async function handleAgendaMeetings(
         return day >= from && day <= to;
       })
     : rows;
+  // 긴 범위는 시작 연도만 조회한다. 조회하지 않은 해가 있으면 조용히 빠뜨리지 않고 알린다.
+  const yearOnly = from && to && confDates.length === 1 && confDates[0].length === 4 && !to.startsWith(confDates[0]);
+  const notices = [
+    ...(yearOnly
+      ? [`기간이 ${String(MAX_MONTHLY_QUERIES)}개월을 넘어 ${confDates[0]}년 회의만 조회했습니다. 나머지 기간은 date_from·date_to를 나눠 다시 조회하세요.`]
+      : []),
+    ...(upstreamTotal > rows.length
+      ? [`안건 ${String(upstreamTotal)}건 중 최근 ${String(rows.length)}건 범위의 회의만 묶었습니다. date_from을 월(YYYY-MM)이나 일 단위로 좁히면 더 정확합니다.`]
+      : []),
+  ];
   const meetings = groupByMeeting(inRange);
   const start = ((params.page ?? 1) - 1) * pageSize;
   return {
@@ -225,9 +235,7 @@ async function handleAgendaMeetings(
     age,
     total: meetings.length,
     items: meetings.slice(start, start + pageSize),
-    ...(upstreamTotal > rows.length
-      ? { notice: `안건 ${String(upstreamTotal)}건 중 최근 ${String(rows.length)}건 범위의 회의만 묶었습니다. date_from을 월(YYYY-MM)이나 일 단위로 좁히면 더 정확합니다.` }
-      : {}),
+    ...(notices.length > 0 ? { notice: notices.join(" ") } : {}),
   };
 }
 

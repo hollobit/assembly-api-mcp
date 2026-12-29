@@ -132,9 +132,9 @@ export function getLandingPageHtml(baseUrl: string): string {
 
   <label for="apiKey">API 키</label>
   <div class="hint">
-    <a href="https://open.assembly.go.kr" target="_blank">open.assembly.go.kr</a>에서 무료 발급 · 비워 두면 체험 모드(호출당 5건)로 연결됩니다
+    <a href="https://open.assembly.go.kr" target="_blank">open.assembly.go.kr</a>에서 무료 발급 · 비워 두면 서버 운영자의 공용 키(한도 공유) 또는 체험 모드(호출당 5건)로 연결됩니다
   </div>
-  <input type="text" id="apiKey" placeholder="발급받은 API 키 (비워 두면 체험 모드)" autocomplete="off" spellcheck="false">
+  <input type="text" id="apiKey" placeholder="발급받은 API 키 (비워 둬도 연결됩니다)" autocomplete="off" spellcheck="false">
 
   <div class="hint" style="margin-top:0.75rem">
     <strong>국민참여입법센터 API (선택)</strong> —

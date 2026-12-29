@@ -49,6 +49,27 @@ export interface ApiResponseConfig {
   readonly maxPageSize: number;
 }
 
+export interface HttpConfig {
+  /** 사용자 키가 없는 접속에 서버의 ASSEMBLY_API_KEY를 빌려줄지 */
+  readonly shareServerKey: boolean;
+  /** 프록시가 넣어 준 접속자 주소 헤더(Fly-Client-IP, X-Forwarded-For)를 믿을지 */
+  readonly trustProxy: boolean;
+  /** 동시에 유지하는 MCP 세션 수 */
+  readonly maxSessions: number;
+  /** 한 주소가 동시에 가질 수 있는 MCP 세션 수 */
+  readonly maxSessionsPerIp: number;
+  /** 한 주소가 1분에 보낼 수 있는 요청 수 (0이면 제한 없음) */
+  readonly requestsPerMinute: number;
+}
+
+export const DEFAULT_HTTP_CONFIG: HttpConfig = {
+  shareServerKey: true,
+  trustProxy: false,
+  maxSessions: 200,
+  maxSessionsPerIp: 20,
+  requestsPerMinute: 120,
+};
+
 export interface AppConfig {
   readonly apiKeys: ApiKeyConfig;
   readonly server: ServerConfig;
@@ -56,23 +77,20 @@ export interface AppConfig {
   readonly apiResponse: ApiResponseConfig;
   /** MCP 도구 프로필: lite(6개 도구) 또는 full(11개 도구) */
   readonly profile: "lite" | "full";
+  /** HTTP 서버 운영 설정 (생략하면 DEFAULT_HTTP_CONFIG) */
+  readonly http?: HttpConfig;
+  /** 이 설정의 국회 인증키가 사용자 것이 아니라 서버가 빌려준 것인지 */
+  readonly usingSharedKey?: boolean;
+}
+
+/** HTTP 운영 설정. 테스트처럼 http를 생략한 설정에는 기본값을 쓴다. */
+export function httpConfig(config: Pick<AppConfig, "http">): HttpConfig {
+  return config.http ?? DEFAULT_HTTP_CONFIG;
 }
 
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function requireEnv(name: string, guidance: string): string {
-  const value = process.env[name];
-  if (!value || value.trim() === "") {
-    throw new Error(
-      `환경 변수 ${name}이(가) 설정되지 않았습니다.\n` +
-        `설정 방법: ${guidance}\n` +
-        `자세한 내용은 .env.example 파일을 참조하세요.`,
-    );
-  }
-  return value.trim();
-}
 
 function optionalEnv(name: string): string | undefined {
   const value = process.env[name];
@@ -134,48 +152,25 @@ export function hasAssemblyKey(config: Pick<AppConfig, "apiKeys">): boolean {
 // Config loader
 // ---------------------------------------------------------------------------
 
-export function loadConfig(): AppConfig {
+type Transport = ServerConfig["transport"];
+type LogLevel = ServerConfig["logLevel"];
+type ResponseType = ApiResponseConfig["defaultType"];
+
+function loadHttpConfig(): HttpConfig {
   return {
-    apiKeys: {
-      // 키가 없어도 시작한다 (체험 모드: 호출당 5건). 안내는 호출 시점에 한다.
-      assemblyApiKey: optionalEnv("ASSEMBLY_API_KEY") ?? NO_API_KEY,
-      dataGoKrServiceKey: optionalEnv("DATA_GO_KR_SERVICE_KEY"),
-      nanetApiKey: optionalEnv("NANET_API_KEY"),
-      naboApiKey: optionalEnv("NABO_API_KEY"),
-      lawmakingOc: optionalEnv("LAWMKING_OC"),
-    },
-    server: {
-      transport: envOrDefault("MCP_TRANSPORT", "stdio") as "stdio" | "http",
-      port: envIntOrDefault("MCP_PORT", 3000),
-      logLevel: envOrDefault("LOG_LEVEL", "info") as
-        | "debug"
-        | "info"
-        | "warn"
-        | "error",
-    },
-    cache: {
-      enabled: envBoolOrDefault("CACHE_ENABLED", true),
-      ttlStatic: envIntOrDefault("CACHE_TTL_STATIC", 86400),
-      ttlDynamic: envIntOrDefault("CACHE_TTL_DYNAMIC", 3600),
-    },
-    apiResponse: {
-      defaultType: envOrDefault("DEFAULT_RESPONSE_TYPE", "json") as
-        | "json"
-        | "xml",
-      defaultPageSize: envIntOrDefault("DEFAULT_PAGE_SIZE", 20),
-      maxPageSize: envIntOrDefault("MAX_PAGE_SIZE", 100),
-    },
-    profile: parseProfile(envOrDefault("MCP_PROFILE", "lite")),
+    shareServerKey: envBoolOrDefault("SHARE_SERVER_KEY", DEFAULT_HTTP_CONFIG.shareServerKey),
+    trustProxy: envBoolOrDefault("TRUST_PROXY", DEFAULT_HTTP_CONFIG.trustProxy),
+    maxSessions: envIntOrDefault("MAX_SESSIONS", DEFAULT_HTTP_CONFIG.maxSessions),
+    maxSessionsPerIp: envIntOrDefault("MAX_SESSIONS_PER_IP", DEFAULT_HTTP_CONFIG.maxSessionsPerIp),
+    requestsPerMinute: envIntOrDefault("REQUESTS_PER_MINUTE", DEFAULT_HTTP_CONFIG.requestsPerMinute),
   };
 }
 
 /**
- * 원격 서버 모드용 config 로더
- *
- * ASSEMBLY_API_KEY가 없어도 서버를 시작할 수 있습니다.
- * 사용자별 API 키는 URL 쿼리 파라미터로 세션 생성 시 전달됩니다.
+ * 환경 변수에서 설정을 읽는다.
+ * 인증키가 없어도 시작한다 (체험 모드: 호출당 5건). 안내는 호출 시점에 한다.
  */
-export function loadRemoteConfig(): AppConfig {
+export function loadConfig(transport?: Transport): AppConfig {
   return {
     apiKeys: {
       assemblyApiKey: optionalEnv("ASSEMBLY_API_KEY") ?? NO_API_KEY,
@@ -185,13 +180,9 @@ export function loadRemoteConfig(): AppConfig {
       lawmakingOc: optionalEnv("LAWMKING_OC"),
     },
     server: {
-      transport: "http",
+      transport: transport ?? (envOrDefault("MCP_TRANSPORT", "stdio") as Transport),
       port: envIntOrDefault("MCP_PORT", 3000),
-      logLevel: envOrDefault("LOG_LEVEL", "info") as
-        | "debug"
-        | "info"
-        | "warn"
-        | "error",
+      logLevel: envOrDefault("LOG_LEVEL", "info") as LogLevel,
     },
     cache: {
       enabled: envBoolOrDefault("CACHE_ENABLED", true),
@@ -199,34 +190,42 @@ export function loadRemoteConfig(): AppConfig {
       ttlDynamic: envIntOrDefault("CACHE_TTL_DYNAMIC", 3600),
     },
     apiResponse: {
-      defaultType: envOrDefault("DEFAULT_RESPONSE_TYPE", "json") as
-        | "json"
-        | "xml",
+      defaultType: envOrDefault("DEFAULT_RESPONSE_TYPE", "json") as ResponseType,
       defaultPageSize: envIntOrDefault("DEFAULT_PAGE_SIZE", 20),
       maxPageSize: envIntOrDefault("MAX_PAGE_SIZE", 100),
     },
     profile: parseProfile(envOrDefault("MCP_PROFILE", "lite")),
+    http: loadHttpConfig(),
   };
 }
 
+/** 원격 서버 모드(`remote` 명령): 전송 방식만 HTTP로 고정한 같은 설정 */
+export function loadRemoteConfig(): AppConfig {
+  return loadConfig("http");
+}
+
 /**
- * 기존 config를 URL 쿼리 파라미터로 오버라이드하여 새 config를 생성합니다.
- * 원본 config를 변경하지 않습니다 (immutable).
+ * 접속(세션·요청)마다의 설정을 만든다. 원본은 바꾸지 않는다.
+ *
+ * 사용자가 키를 보내면 그 키를 쓴다. 보내지 않았을 때 서버 키를 빌려줄지는
+ * http.shareServerKey가 정한다. 빌려주지 않으면 체험 모드(호출당 5건)가 된다.
  */
 export function overrideConfigFromParams(
   base: AppConfig,
   params: { key?: string; profile?: string; lawmakingOc?: string },
 ): AppConfig {
+  const serverKeyAvailable = hasAssemblyKey(base);
+  const share = httpConfig(base).shareServerKey;
+  const assemblyApiKey = params.key ?? (share ? base.apiKeys.assemblyApiKey : NO_API_KEY);
   return {
     ...base,
     apiKeys: {
       ...base.apiKeys,
-      assemblyApiKey: params.key ?? base.apiKeys.assemblyApiKey,
+      assemblyApiKey,
       lawmakingOc: params.lawmakingOc ?? base.apiKeys.lawmakingOc,
     },
-    profile: params.profile
-      ? parseProfile(params.profile)
-      : base.profile,
+    profile: params.profile ? parseProfile(params.profile) : base.profile,
+    usingSharedKey: params.key === undefined && share && serverKeyAvailable,
   };
 }
 

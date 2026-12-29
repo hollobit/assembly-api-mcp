@@ -114,7 +114,7 @@ describe("createCache", () => {
 
       cache.clear();
 
-      expect(cache.stats()).toEqual({ size: 0, hits: 0, misses: 0 });
+      expect(cache.stats()).toEqual({ size: 0, bytes: 0, hits: 0, misses: 0 });
       expect(cache.get("key1")).toBeUndefined();
     });
   });

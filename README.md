@@ -13,7 +13,7 @@
 
 ## 바로 쓰기
 
-**인증키 없이 바로 시작할 수 있습니다.** 키가 없으면 체험 모드(호출당 5건)로 동작하고, [무료 인증키](#인증키-무료-선택)를 넣으면 전체 자료를 조회합니다.
+**인증키 없이 바로 시작할 수 있습니다.** 로컬에 설치하면 키가 없을 때 체험 모드(호출당 5건)로 동작하고, [무료 인증키](#인증키-무료-선택)를 넣으면 전체 자료를 조회합니다. 공개 원격 서버는 키가 없으면 [운영자의 공용 키](#원격-서버-설치-불필요)로 조회합니다.
 
 | 쓰는 곳 | 방법 | 설치 |
 |---|---|---|
@@ -35,7 +35,7 @@
 npx -y assembly-api-mcp setup
 ```
 
-마법사가 인증키(선택) → 도구 구성 → 사용할 AI 클라이언트를 물어보고 설정 파일을 대신 고칩니다. 기존 설정은 `.bak`으로 백업하고 다른 MCP 서버 설정은 건드리지 않습니다. macOS·Windows·Linux 모두 같은 명령입니다.
+마법사가 인증키(선택) → 도구 구성 → 사용할 AI 클라이언트를 물어보고 설정 파일을 대신 고칩니다. 기존 설정은 `.bak`으로 백업하고 다른 MCP 서버 설정은 건드리지 않습니다. 다시 실행할 때 입력하지 않은 키는 저장된 값을 그대로 둡니다. macOS·Windows·Linux 모두 같은 명령입니다.
 
 질문 없이 한 줄로 끝내려면:
 
@@ -59,8 +59,13 @@ https://assembly-api-mcp.fly.dev/mcp
 
 | 설정 | 방법 | 설명 |
 |---|---|---|
-| 인증키 (선택) | 헤더 `apikey: KEY` (권장) 또는 `?key=KEY` | 없으면 체험 모드. 헤더는 `x-api-key`, `Authorization: Bearer KEY`도 됩니다 |
+| 인증키 (선택) | 헤더 `apikey: KEY` (권장) 또는 `?key=KEY` | 없으면 운영자의 공용 키로 조회 (아래). 헤더는 `x-api-key`, `Authorization: Bearer KEY`도 됩니다 |
 | 도구 구성 | `?profile=lite` (기본) 또는 `?profile=full` | Lite 6개 / Full 11개 |
+| 국민참여입법센터 OC (선택) | `?lawmakingOc=OC` | `assembly_org type="lawmaking"`에 필요 |
+
+이 공개 서버는 키를 보내지 않아도 전체 결과를 돌려줍니다. 대신 운영자의 키를 여러 사람이 함께 쓰므로 호출 한도도 공유하며, `RATE_LIMITED`가 나올 수 있습니다. 무료로 발급받은 본인 키를 쓰는 것을 권장합니다.
+
+`YOUR_API_KEY`, `발급받은_인증키`, `sample`, `${user_config.api_key}`처럼 예시나 자리표시자가 그대로 전달되면 키가 없는 것으로 봅니다.
 
 [설정 도우미](https://assembly-api-mcp.fly.dev/) 페이지에서 클라이언트별 설정 코드를 만들어 줍니다.
 
@@ -68,6 +73,8 @@ https://assembly-api-mcp.fly.dev/mcp
 
 1. [open.assembly.go.kr](https://open.assembly.go.kr) 회원가입 → 마이페이지 → OPEN API → 인증키 발급
 2. `npx -y assembly-api-mcp setup`을 다시 실행해 키를 넣거나, 설정의 `ASSEMBLY_API_KEY`에 직접 넣습니다
+
+로컬 설치나 직접 운영하는 서버에 키가 없으면 체험 모드입니다.
 
 | | 인증키 없음 (체험 모드) | 인증키 있음 |
 |---|---|---|
@@ -103,6 +110,14 @@ node dist/index.js setup --local     # 이 폴더의 빌드를 클라이언트�
 
 > **전체 변경사항:** [CHANGELOG](docs/CHANGELOG.md) | **이전 버전에서 올리기:** [MIGRATION.md](MIGRATION.md)
 
+### v1.1.0 — 남은 문제 정리 (2026-12-29)
+
+- **위원회 대안 검색 수정** — `bill_type="alternative"`가 법안명을 무시하던 문제를 고치고, `government`·`all`을 추가
+- **터미널에서 바로** — `npx -y assembly-api-mcp cli call assembly_member --name 박주민`처럼 MCP 도구를 그대로 실행
+- **공개 서버 보호** — 주소별 요청 수·세션 수 제한, 세션이 함께 쓰는 크기 제한 캐시, 세션별 로그
+- **빠뜨림 없는 응답** — 일부 조회가 실패하면 `section_errors`와 `INCOMPLETE`로 알림
+- 날짜 범위 회의록, 위원 명단, CLI `--diff` 수정
+
 ### v1.0.0 — 쉬운 설치, 믿을 수 있는 응답 (2026-12-29)
 
 - **인증키 없이 시작** — 체험 모드(호출당 5건). 더 이상 동작하지 않는 `sample` 키 의존 제거
@@ -131,13 +146,13 @@ v0.3의 개별 도구들을 엔티티 단위 도구로 합쳤습니다. 대조�
 
 ## AI 클라이언트 연동
 
-인증키는 선택입니다. 키가 없으면 체험 모드(호출당 5건)로 동작합니다. 아래 예시에서 키 없이 쓰려면 `ASSEMBLY_API_KEY`나 `apikey` 줄을 빼면 됩니다.
+인증키는 선택입니다. 로컬 실행은 키가 없으면 체험 모드(호출당 5건)로 동작하고, 공개 원격 서버는 운영자의 공용 키로 조회합니다. 아래 예시에서 키 없이 쓰려면 `ASSEMBLY_API_KEY`나 `apikey` 줄을 빼면 됩니다.
 
 > 처음 설치하는 방법을 단계별로 보려면 [QUICK_START.md](QUICK_START.md)를 참조하세요.
 
 ### 자동 설정 (권장)
 
-`npx -y assembly-api-mcp setup`은 아래 설정 파일을 대신 고칩니다. 기존 파일은 `.bak`으로 백업하고, 다른 MCP 서버 설정은 그대로 둡니다. 기존 파일이 올바른 JSON이 아니면 건드리지 않고 오류를 알립니다.
+`npx -y assembly-api-mcp setup`은 아래 설정 파일을 대신 고칩니다. 기존 파일은 `.bak`으로 백업하고(이미 `.bak`이 있으면 `.bak.날짜시각`), 다른 MCP 서버 설정은 그대로 둡니다. 다시 실행할 때 입력하지 않은 키는 저장된 값을 유지합니다. 인증키가 들어가므로 설정 파일과 백업은 소유자만 읽고 쓸 수 있게(권한 0600) 저장합니다. 기존 파일이 올바른 JSON이 아니면 건드리지 않고 오류를 알립니다.
 
 | `--client` 값 | 고치는 파일 |
 |---|---|
@@ -153,7 +168,7 @@ v0.3의 개별 도구들을 엔티티 단위 도구로 합쳤습니다. 대조�
 
 ### Claude Code
 
-플러그인으로 설치하면 원격 서버(Full 11개 도구)에 연결되고, 도구 사용법을 담은 스킬도 함께 들어갑니다. 인증키는 플러그인 설정에서 선택으로 넣습니다.
+플러그인으로 설치하면 원격 서버(Full 11개 도구)에 연결되고, 도구 사용법을 담은 스킬도 함께 들어갑니다. 인증키는 플러그인 설정에서 선택으로 넣습니다. 비워 두면 운영자의 공용 키로 조회합니다.
 
 ```
 /plugin marketplace add hollobit/assembly-api-mcp
@@ -257,7 +272,12 @@ MCP_TRANSPORT=http MCP_PORT=3000 npm start
 # → 상태 확인:      http://localhost:3000/health
 ```
 
-요청에 키가 없으면 서버에 설정한 `ASSEMBLY_API_KEY`를 씁니다. 외부에 공개하는 서버라면 이 값을 비워 두고, 사용자마다 자기 키를 헤더로 보내게 하세요.
+요청에 키가 없으면 서버에 설정한 `ASSEMBLY_API_KEY`를 씁니다. 외부에 공개하는 서버에서 키를 빌려주지 않으려면 `SHARE_SERVER_KEY=false`로 둡니다. 그러면 키를 보내지 않은 접속은 체험 모드(호출당 5건)가 됩니다. 이 설정은 열린국회정보 키에만 적용됩니다. 서버에 넣은 `LAWMKING_OC`와 `NABO_API_KEY`는 모든 접속이 함께 씁니다.
+
+- **요청 수 제한**: 한 주소가 1분에 `REQUESTS_PER_MINUTE`(기본 120)번까지 `/mcp`, `/api/*`, `/openapi.json`을 부를 수 있습니다. 넘으면 HTTP 429와 `Retry-After` 헤더, `status: "RATE_LIMITED"`를 돌려줍니다.
+- **세션 수 제한**: `MAX_SESSIONS`(기본 200)나 `MAX_SESSIONS_PER_IP`(기본 20)에 닿으면 새 접속을 거절하지 않고 가장 오래 쓰지 않은 세션을 닫습니다. 닫혔거나 모르는 세션 ID로 요청하면 404가 돌아오며, 클라이언트는 다시 초기화하면 됩니다.
+- **프록시 뒤에서 운영할 때**: `TRUST_PROXY=true`로 둡니다. 그러지 않으면 모든 접속이 프록시 주소 하나로 보여 제한을 함께 받습니다. 프록시가 없는 서버에서는 켜지 마세요. 접속자가 헤더로 주소를 속일 수 있습니다.
+- `/health`는 `status`, `version`, `sessions`(현재 세션 수)를 돌려줍니다.
 
 ### REST API
 
@@ -271,7 +291,7 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills?keywo
 {"success": true, "data": {"status": "OK", "total": 686, "returned": 5, "items": ["…"], "next": ["…"]}}
 ```
 
-오류는 `{"success": false, "status": "…", "error": "…", "hint": "…"}` 형식이며 HTTP 상태 코드(400, 401, 404, 429, 502, 504)로도 구분됩니다.
+오류는 `{"success": false, "status": "…", "error": "…", "hint": "…"}` 형식이며 HTTP 상태 코드(400, 401, 403, 404, 429, 502, 504)로도 구분됩니다. Full 전용 경로를 `profile=full` 없이 부르면 403과 `status: "PROFILE_REQUIRED"`가 옵니다.
 
 ### 연동 지원 현황
 
@@ -292,8 +312,8 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills?keywo
 | 도구 | 설명 |
 |------|------|
 | `assembly_member` | 의원 검색. 1명이면 인적사항 상세, `analyze=true`면 발의법안·최근 표결·경력·위원회 경력·SNS·의정보고서·발언영상·청원. `scope="history"` 역대 국회, `mode="party_stats"` 의석수, `lang="en"` 영문 |
-| `assembly_bill` | 법안 검색(`bill_name` 또는 `keyword`), 상세·심사경과(`bill_id`에 의안ID나 의안번호), 여러 주제 추적(`keywords`), 통계(`mode="stats"`, 세부는 `stats_detail=true`) |
-| `assembly_session` | `type="schedule"` 일정(기본: 오늘부터 2주, 최대 6개월), `"meeting"` 회의록(`conf_id`로 상세), `"vote"` 표결(`bill_id`를 주면 찬반 집계·정당별 집계·반대/기권/불참 명단) |
+| `assembly_bill` | 법안 검색(`bill_name` 또는 `keyword`), 상세·심사경과(`bill_id`에 의안ID나 의안번호), 여러 주제 추적(`keywords`), 통계(`mode="stats"`, 세부는 `stats_detail=true`). 기본 검색은 의원 발의 법률안만 찾음. 위원회 대안은 `bill_type="alternative"`, 정부 제출안은 `"government"`, 모두는 `"all"` |
+| `assembly_session` | `type="schedule"` 일정(기본: 오늘부터 2주, 최대 6개월), `"meeting"` 회의록(`date_from`~`date_to`로 기간, `conf_id`로 상세), `"vote"` 표결(`keyword`로 의안명 검색, `bill_id`를 주면 찬반 집계·정당별 집계·반대/기권/불참 명단) |
 | `assembly_org` | `type="committee"` 위원회, `"petition"` 청원, `"legislation_notice"` 국회 입법예고, `"press"` 보도자료, `"lawmaking"` 국민참여입법센터 |
 | `discover_apis` | 내장 카탈로그(281개 API)를 키워드로 검색. `api_code`를 주면 인자와 출력 필드까지 |
 | `query_assembly` | API 코드로 직접 호출. 필수 인자가 빠지면 이름·설명·예시를 알려 줌 |
@@ -305,7 +325,7 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills?keywo
 | 도구 | 설명 |
 |------|------|
 | `bill_detail` | 법안 1건의 기본정보·심사경과·제안자·회의·회의록·표결·예결산 심사를 한 번에. `fields`로 골라 조회 |
-| `committee_detail` | 위원회 현황, 개정대상 법률, 자료실 |
+| `committee_detail` | 위원회 현황, 위원 명단(`committee_name`, `include_members=true`), 개정대상 법률, 자료실 |
 | `petition_detail` | 청원 목록·검색(`status`, `keyword`), 상세(`petition_id`에 청원ID나 청원번호), 통계(`mode="stats"`) |
 | `research_data` | 연구자료 제목 검색. `source`: `library`, `research`, `budget`, `publications`, `future`, `all`(기본) |
 | `get_nabo` | 국회예산정책처 보고서·정기간행물·채용정보 (`NABO_API_KEY` 필요) |
@@ -328,7 +348,7 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills?keywo
 | `OK` | 조회 성공 |
 | `NOT_FOUND` | 조회했지만 조건에 맞는 자료가 없음 |
 | `LIMITED` | 체험 모드라 일부(호출당 5건)만 받음 |
-| `INCOMPLETE` | 일부 조회가 실패함. 받은 내용이 전부가 아닐 수 있고, 비어 있어도 자료가 없다는 뜻이 아님 |
+| `INCOMPLETE` | 일부 조회가 실패함. 실패한 항목은 `section_errors`나 해당 항목의 `error`에 표시. 받은 내용이 전부가 아닐 수 있고, 비어 있어도 자료가 없다는 뜻이 아님 |
 | `AUTH_ERROR`, `MISSING_KEY`, `MISSING_PARAMETER`, `INVALID_PARAMETER`, `UNKNOWN_API`, `RATE_LIMITED`, `UPSTREAM_ERROR`, `REQUEST_TIMEOUT`, `NETWORK_ERROR`, `UNKNOWN` | 조회하지 못함. `error`와 `hint`에 원인과 해결 방법. 예전 클라이언트를 위해 같은 값이 `code`에도 들어감 |
 
 ### 입력 표기
@@ -345,7 +365,34 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills?keywo
 
 ## CLI 사용법
 
-저장소를 받아 `npm install`까지 마친 폴더에서 실행합니다. `npx tsx src/cli.ts` 대신 `npm run cli --`를 써도 됩니다. 키가 없으면 체험 모드(호출당 5건)로 동작합니다.
+CLI는 npm 패키지에 들어 있어 저장소를 받지 않아도 됩니다 (1.1.0부터).
+
+```bash
+npx -y assembly-api-mcp cli members --name 박주민
+npx -y assembly-api-mcp cli help        # 전체 명령
+npx -y assembly-api-mcp --version       # 버전 확인
+```
+
+키는 환경 변수나 현재 폴더의 `.env`에 `ASSEMBLY_API_KEY`로 넣습니다. 없으면 체험 모드(호출당 5건)로 동작합니다.
+
+저장소를 받아 `npm install`까지 마친 폴더에서는 `npm run cli -- <명령>`이나 `npx tsx src/cli.ts <명령>`으로 실행합니다. 아래 예시는 저장소 기준이며, `npx tsx src/cli.ts`를 `npx -y assembly-api-mcp cli`로 바꾸면 저장소 없이도 같습니다.
+
+옵션은 `--이름 값`과 `--이름=값` 둘 다 됩니다. 종료 코드는 0 성공, 1 조회 실패, 2 사용법 오류입니다.
+
+### MCP 도구 그대로 실행
+
+`call`은 MCP 도구를 직접 부르고, MCP·REST와 같은 응답 JSON을 출력합니다. Full 도구까지 11개를 모두 쓸 수 있습니다. 인자 이름의 밑줄은 붙임표로 써도 됩니다(`--bill-id`는 `bill_id`).
+
+```bash
+# 도구 목록
+npx -y assembly-api-mcp cli tools
+
+# 위원회 대안·정부 제출안까지 법안 검색
+npx -y assembly-api-mcp cli call assembly_bill --bill-name 인공지능 --bill-type all
+
+# 의안별 표결
+npx -y assembly-api-mcp cli call assembly_session --type vote --bill-id 2223695
+```
 
 ### 의원 검색
 
@@ -434,7 +481,7 @@ npx tsx src/cli.ts plenary
 # 열린국회정보 전체 API 목록 (키가 없으면 5건만 표시)
 npx tsx src/cli.ts meta
 
-# 전체 API 작동 테스트 (11개 핵심 API 점검)
+# 전체 API 작동 테스트 (11개 핵심 API 점검, 실패가 있으면 종료 코드 1)
 npx tsx src/cli.ts test
 
 # 도움말
@@ -444,6 +491,8 @@ npx tsx src/cli.ts help
 ### 국민참여입법센터 API (lawmaking.go.kr)
 
 > `.env`에 `LAWMKING_OC=<발급받은OC>` 설정 필요
+>
+> `--key`와 `--keyword`는 모든 `--type`에서 검색어입니다. 1.0까지는 `--type notice`의 `--key`가 입법예고 차수로 쓰였고 `--diff`는 무시됐습니다.
 
 ```bash
 # 입법현황 목록
@@ -454,6 +503,12 @@ npx tsx src/cli.ts lawmaking --type plan --key 교육
 
 # 입법예고 목록 (진행중)
 npx tsx src/cli.ts lawmaking --type notice
+
+# 종료된 입법예고 (--diff: 0 진행 중, 1 종료)
+npx tsx src/cli.ts lawmaking --type notice --diff 1
+
+# 입법예고를 법령명으로 검색
+npx tsx src/cli.ts lawmaking --type notice --key 교육
 
 # 행정예고 목록
 npx tsx src/cli.ts lawmaking --type admin
@@ -584,7 +639,7 @@ Claude Desktop을 **완전히 종료** (macOS: Cmd+Q, 트레이 아이콘까지 
 인증키 없이 체험 모드로 동작하고 있습니다. 호출당 5건만 오고 `page`, `page_size`는 적용되지 않습니다. 무료 [인증키](#api-키-발급)를 넣으면 전체 자료를 조회합니다.
 
 - `npx -y assembly-api-mcp setup`을 다시 실행해 키를 입력하거나, 클라이언트 설정의 `env`에 `ASSEMBLY_API_KEY`를 추가합니다.
-- 원격 서버는 `apikey` 헤더나 `?key=`로 키를 보냅니다.
+- 직접 운영하는 HTTP 서버라면 서버에 `ASSEMBLY_API_KEY`를 설정하거나, 접속할 때 `apikey` 헤더나 `?key=`로 키를 보냅니다.
 - 일정처럼 여러 건을 받아 거르는 조회는 5건 안에서만 찾으므로, `LIMITED`인데 결과가 비어 있어도 자료가 없다는 뜻이 아닙니다.
 
 ### 결과가 0건이거나 오류가 남
@@ -592,7 +647,7 @@ Claude Desktop을 **완전히 종료** (macOS: Cmd+Q, 트레이 아이콘까지 
 응답의 `status`와 `hint`를 먼저 확인하세요.
 
 - `NOT_FOUND` — 조회는 됐지만 조건에 맞는 자료가 없습니다. `hint`대로 검색어를 줄이거나 대수(`age`)·기간을 바꿉니다. 대수를 생략하면 현재(22대) 국회입니다.
-- `INCOMPLETE` — 일부 조회가 실패했습니다. 실패한 항목을 확인하고 다시 조회합니다.
+- `INCOMPLETE` — 일부 조회가 실패했습니다. 실패한 항목(`section_errors` 등)을 확인하고 다시 조회합니다.
 - `AUTH_ERROR` — 인증키가 유효하지 않습니다. 키를 고치거나, 지우고 체험 모드로 쓰세요.
 - `MISSING_KEY` — 국민참여입법센터 OC(`LAWMKING_OC`)나 국회예산정책처 키(`NABO_API_KEY`)가 없습니다. 해당 자료를 쓸 때만 필요합니다.
 - `MISSING_PARAMETER` — `query_assembly`에 필수 인자가 빠졌습니다. 응답의 `required`에 이름과 예시가 있습니다.
@@ -600,7 +655,12 @@ Claude Desktop을 **완전히 종료** (macOS: Cmd+Q, 트레이 아이콘까지 
 
 ### 호출 한도 초과 (`RATE_LIMITED`)
 
-열린국회정보의 호출 한도를 넘었습니다(개발계정 기본 월 10,000건). 잠시 뒤 다시 시도하세요. 저장소를 받았다면 `npx tsx src/cli.ts test`로 API 상태를 점검할 수 있습니다.
+원인은 두 가지입니다.
+
+- 열린국회정보가 정한 호출 한도(오류 메시지 기준 일별 한도)를 넘었습니다. 다음 날 다시 시도하세요. 공개 원격 서버를 키 없이 쓰고 있다면 한도를 다른 사용자와 함께 쓰는 것이므로, 본인 인증키를 넣으세요.
+- HTTP 서버가 정한 주소별 요청 수를 넘었습니다. HTTP 429가 오고, `Retry-After` 헤더와 `hint`에 몇 초 뒤에 다시 부르면 되는지 나옵니다.
+
+`npx -y assembly-api-mcp cli test`로 API 상태를 점검할 수 있습니다.
 
 ### 포트 충돌 (HTTP 모드)
 
@@ -626,10 +686,15 @@ MCP_PORT=3001 npm start
 | `MCP_PORT` | X | `3000` | HTTP 모드 포트 |
 | `LOG_LEVEL` | X | `info` | 로그 레벨 |
 | `CACHE_ENABLED` | X | `true` | 캐시 활성화 |
+| `SHARE_SERVER_KEY` | X | `true` | HTTP 모드. 키를 보내지 않은 접속에 서버의 `ASSEMBLY_API_KEY`를 빌려준다. `false`면 그런 접속은 체험 모드(호출당 5건) |
+| `TRUST_PROXY` | X | `false` | HTTP 모드. `true`면 `Fly-Client-IP`, `X-Forwarded-For` 헤더로 접속자 주소를 구분 |
+| `MAX_SESSIONS` | X | `200` | HTTP 모드. 동시에 유지하는 MCP 세션 수 |
+| `MAX_SESSIONS_PER_IP` | X | `20` | HTTP 모드. 한 주소가 동시에 가질 수 있는 MCP 세션 수 |
+| `REQUESTS_PER_MINUTE` | X | `120` | HTTP 모드. 한 주소가 1분에 보낼 수 있는 요청 수. `0`이면 제한 없음 |
 
 ## API 키 발급
 
-열린국회정보 인증키는 무료이고 선택입니다. 없어도 체험 모드로 쓸 수 있지만, 전체 자료를 보려면 발급을 권장합니다.
+열린국회정보 인증키는 무료이고 선택입니다. 없어도 쓸 수 있지만, 전체 자료를 보고 호출 한도를 혼자 쓰려면 발급을 권장합니다.
 
 1. [열린국회정보](https://open.assembly.go.kr) 접속
 2. 회원가입 (무료)
@@ -648,13 +713,21 @@ MCP_PORT=3001 npm start
 ```
 assembly-api-mcp/
 ├── src/
-│   ├── index.ts                  # 진입점 (서버 시작, setup·remote 명령)
+│   ├── index.ts                  # 진입점 (서버 시작, setup·remote·cli 명령)
 │   ├── server.ts                 # McpServer 초기화 (stdio/HTTP)
 │   ├── config.ts                 # 환경 변수, 체험 모드 판정
 │   ├── instructions.ts           # 모델에 보내는 사용 안내 (MCP instructions)
 │   ├── request-params.ts         # HTTP 요청에서 인증키·프로필 읽기
 │   ├── version.ts                # 버전 문자열
-│   ├── cli.ts                    # CLI
+│   ├── cli.ts                    # CLI 진입점 (저장소에서 실행할 때)
+│   ├── cli/
+│   │   ├── run.ts                # 명령 실행, 종료 코드
+│   │   ├── args.ts, context.ts, help.ts, table.ts
+│   │   └── commands/             # assembly, external, tools(call) 명령
+│   ├── http/
+│   │   ├── client-ip.ts          # 접속자 주소 판별
+│   │   ├── rate-limit.ts         # 주소별 요청 수 제한
+│   │   └── sessions.ts           # MCP 세션 보관, 세션 수 제한
 │   ├── setup.ts                  # 설치 마법사
 │   ├── setup/
 │   │   ├── clients.ts            # 클라이언트별 설정 파일 위치·등록
@@ -675,7 +748,7 @@ assembly-api-mcp/
 │   │   ├── monitor.ts            # 응답 시간 기록
 │   │   └── rate-limiter.ts       # 호출 수 추적
 │   ├── services/
-│   │   └── tool-runner.ts        # MCP 연결 없이 도구 실행 (REST가 사용)
+│   │   └── tool-runner.ts        # MCP 연결 없이 도구 실행 (REST와 CLI `call`이 사용)
 │   ├── tools/
 │   │   ├── register-all.ts       # 프로필별 도구 등록
 │   │   ├── helpers.ts            # 오류 응답 변환
@@ -696,6 +769,7 @@ assembly-api-mcp/
 │   │       ├── normalize.ts      # 약칭·날짜·의안번호 정규화
 │   │       ├── bill-lookup.ts    # 의안 1건 조회
 │   │       ├── petitions.ts      # 청원 조회
+│   │       ├── terms.ts          # 날짜와 국회 대수 변환
 │   │       └── fetch-all.ts      # 여러 페이지 모아 받기
 │   ├── openapi/
 │   │   ├── routes.ts             # REST 경로 20개 → 도구 매핑

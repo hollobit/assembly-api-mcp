@@ -30,7 +30,15 @@ export interface ToolRunResult {
   readonly isError: boolean;
 }
 
+export interface ToolSummary {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string;
+}
+
 export interface ToolRunner {
+  /** 등록된 도구 목록 (등록 순서) */
+  list(): readonly ToolSummary[];
   has(name: string): boolean;
   schema(name: string): Shape | undefined;
   /** 문자열 인자(쿼리스트링)를 도구 스키마에 맞게 바꾼다. 스키마에 없는 이름은 버린다. */
@@ -106,6 +114,7 @@ export function createToolRunner(config: AppConfig): ToolRunner {
   const tools = collectTools(config);
 
   return {
+    list: () => [...tools].map(([name, tool]) => ({ name, title: tool.title, description: tool.description })),
     has: (name) => tools.has(name),
     schema: (name) => tools.get(name)?.schema,
 

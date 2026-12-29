@@ -7,9 +7,18 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 
+/** 이 요청을 보낸 MCP 클라이언트에게 로그를 전달하는 함수 */
+export type RequestLogSender = (params: {
+  readonly level: string;
+  readonly logger?: string;
+  readonly data: unknown;
+}) => Promise<void>;
+
 interface RequestNotes {
   /** 체험 모드 때문에 서버가 가진 것보다 적게 받은 호출이 있었다 */
   truncated: boolean;
+  /** 로그를 받을 클라이언트. 세션마다 다르므로 전역이 아니라 요청에 붙여 둔다 */
+  readonly sendLog?: RequestLogSender;
 }
 
 const storage = new AsyncLocalStorage<RequestNotes>();
@@ -20,8 +29,11 @@ export interface NotedResult<T> {
 }
 
 /** fn을 실행하고, 그동안 남은 메모를 함께 돌려준다. */
-export async function runWithRequestNotes<T>(fn: () => Promise<T>): Promise<NotedResult<T>> {
-  const notes: RequestNotes = { truncated: false };
+export async function runWithRequestNotes<T>(
+  fn: () => Promise<T>,
+  sendLog?: RequestLogSender,
+): Promise<NotedResult<T>> {
+  const notes: RequestNotes = { truncated: false, sendLog };
   const result = await storage.run(notes, fn);
   return { result, truncated: notes.truncated };
 }
@@ -30,4 +42,9 @@ export async function runWithRequestNotes<T>(fn: () => Promise<T>): Promise<Note
 export function noteTruncated(): void {
   const notes = storage.getStore();
   if (notes) notes.truncated = true;
+}
+
+/** 현재 요청의 클라이언트에게 로그를 보내는 함수. 요청 밖에서는 undefined. */
+export function currentLogSender(): RequestLogSender | undefined {
+  return storage.getStore()?.sendLog;
 }

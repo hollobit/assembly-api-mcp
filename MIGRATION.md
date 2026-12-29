@@ -1,7 +1,26 @@
 # Migration Guide
 
+- [v1.0 → v1.1](#v10--v11) — 위원회 대안 검색, CLI, 공개 서버 요청 수 제한
 - [v0.7 → v1.0](#v07--v10) — 응답 형식, 인증키, REST API
 - [v0.3 → v0.4](#v03--v04) — 도구 이름 통합
+
+## v1.0 → v1.1
+
+도구 이름과 Lite 6개 / Full 11개 구성은 그대로입니다. 대부분은 바꿀 것이 없습니다. 아래에 해당하면 확인하세요.
+
+| 바뀐 점 | 1.0 | 1.1 |
+|---|---|---|
+| `assembly_bill(bill_type="alternative")` | 법안명을 무시하고 관계없는 목록을 돌려줌 (버그) | `bill_name`, `committee`, `age`로 실제로 거름. 같은 호출이라도 결과와 건수가 다릅니다 |
+| `bill_type` 값 | `alternative` | `alternative`, `government`(정부 제출), `all`(의원·위원장·정부 모두) |
+| CLI `lawmaking --type notice --key` | 입법예고 차수 | 검색어. 차수는 `--diff`로 줍니다 (예: 종료된 예고는 `--key 1` → `--diff 1`) |
+| CLI 실행 | 저장소를 받아야 함 | `npx -y assembly-api-mcp cli <명령>`으로도 실행. 도구를 그대로 부르는 `tools`, `call` 추가 |
+| HTTP 서버 (공개 서버 포함) | 요청 수 제한 없음 | 한 주소가 1분에 120번(기본값)을 넘기면 HTTP 429와 `Retry-After`, `status: "RATE_LIMITED"` |
+
+서버를 직접 운영한다면:
+
+- 새 환경 변수 `SHARE_SERVER_KEY`, `TRUST_PROXY`, `MAX_SESSIONS`, `MAX_SESSIONS_PER_IP`, `REQUESTS_PER_MINUTE`가 생겼습니다. 기본값과 설명은 [README](README.md#환경-변수)에 있습니다.
+- 프록시 뒤에서 운영하면 `TRUST_PROXY=true`로 두세요. 그러지 않으면 모든 접속이 한 주소로 보여 요청 수 제한을 함께 받습니다.
+- 키를 보내지 않은 접속은 지금처럼 서버의 `ASSEMBLY_API_KEY`를 씁니다. 빌려주지 않으려면 `SHARE_SERVER_KEY=false`로 두세요.
 
 ## v0.7 → v1.0
 
@@ -63,7 +82,7 @@
 
 - 쿼리 인자 이름이 MCP 도구 인자와 같아졌습니다 (예: `/api/bills?bill_name=…` 또는 `keyword=…`, `/api/votes?bill_id=…`).
 - 응답: `{"success": true, "data": { "status": "OK", … }}`. 이전의 `meta`는 없어지고 `data.total` / `data.returned`를 씁니다.
-- 오류: `{"success": false, "status": "…", "error": "…", "hint": "…"}` + HTTP 400(인자) / 401(인증키) / 404(없는 API) / 429(한도) / 502·504(국회 서버).
+- 오류: `{"success": false, "status": "…", "error": "…", "hint": "…"}` + HTTP 400(인자) / 401(인증키) / 403(Full 전용 경로, `PROFILE_REQUIRED`) / 404(없는 API) / 429(한도) / 502·504(국회 서버).
 - `key`는 선택입니다. 헤더 `apikey`로도 보낼 수 있습니다.
 - `/api/bills/review`, `/api/bills/history`는 `bill_id`가 필요하며 `bill_detail`의 `lifecycle`을 반환합니다.
 - 새 경로 `/api/org`. `/api/legislation/notices`는 Lite에서도 쓸 수 있습니다.

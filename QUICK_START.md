@@ -6,14 +6,16 @@
 
 ## 먼저 알아 둘 것: 인증키
 
-인증키는 선택입니다. 없으면 **체험 모드**로 동작합니다.
+인증키는 선택입니다. 로컬에 설치하거나 직접 운영하는 서버에서는 키가 없으면 **체험 모드**로 동작합니다.
 
 | | 인증키 없음 (체험 모드) | 인증키 있음 |
 |---|---|---|
 | 호출당 결과 | 5건, 페이지 이동 불가 | 최대 100건, 전체 페이지 |
 | 응답 표시 | 받은 것보다 자료가 더 있으면 `status: "LIMITED"`, `notice`에 안내 | `status: "OK"` |
 
-제대로 쓰려면 무료 인증키를 발급받는 것을 권장합니다.
+공개 원격 서버(`https://assembly-api-mcp.fly.dev`)는 다릅니다. 키를 보내지 않으면 운영자의 공용 키로 조회하므로 전체 결과가 오지만, 호출 한도를 다른 사용자와 함께 씁니다. 한도를 넘으면 `RATE_LIMITED`가 나올 수 있습니다.
+
+어느 쪽이든 무료 인증키를 발급받아 쓰는 것을 권장합니다.
 
 1. [열린국회정보](https://open.assembly.go.kr) 회원가입 (무료)
 2. 로그인 → **마이페이지** → **OPEN API** → **인증키 발급**
@@ -42,7 +44,7 @@ Claude Code에서 다음 두 줄을 실행합니다.
 /plugin install assembly-api@assembly-api-marketplace
 ```
 
-원격 서버(Full 11개 도구)에 연결되므로 Node.js를 설치할 필요가 없습니다. 도구 사용법을 담은 스킬도 함께 들어갑니다. 인증키는 플러그인 설정에서 선택으로 넣으며, 비워 두면 체험 모드입니다.
+원격 서버(Full 11개 도구)에 연결되므로 Node.js를 설치할 필요가 없습니다. 도구 사용법을 담은 스킬도 함께 들어갑니다. 인증키는 플러그인 설정에서 선택으로 넣으며, 비워 두면 운영자의 공용 키로 조회합니다.
 
 ---
 
@@ -63,6 +65,8 @@ npx -y assembly-api-mcp setup
 5. 설정할 AI 클라이언트
 
 기존 설정 파일은 `.bak`으로 백업하고 다른 MCP 서버 설정은 그대로 둡니다. 기존 파일이 올바른 JSON이 아니면 덮어쓰지 않고 멈춥니다.
+
+다시 실행해도 됩니다. 입력하지 않고 넘긴 키는 저장된 값을 그대로 둡니다. `.bak`이 이미 있으면 `.bak.날짜시각`으로 백업을 하나 더 만듭니다. 인증키가 들어가므로 설정 파일과 백업은 소유자만 읽고 쓸 수 있게(권한 0600) 저장합니다.
 
 ### 질문 없이 설치
 
@@ -97,10 +101,13 @@ https://assembly-api-mcp.fly.dev/mcp
 |---|---|
 | 인증키 (선택) | 헤더 `apikey: KEY` (권장). `x-api-key: KEY`, `Authorization: Bearer KEY`도 됩니다. 헤더를 넣을 수 없으면 `?key=KEY` |
 | 도구 프로필 | `?profile=lite` (6개, 기본) 또는 `?profile=full` (11개) |
+| 국민참여입법센터 OC (선택) | `?lawmakingOc=OC` |
+
+키를 보내지 않으면 운영자의 공용 키로 조회합니다. 호출 한도를 다른 사용자와 함께 쓰므로 본인 키를 넣는 것을 권장합니다. `YOUR_API_KEY`나 `발급받은_인증키` 같은 예시 값이 그대로 전달되면 키가 없는 것으로 봅니다.
 
 URL에 넣은 키는 접속 기록에 남을 수 있으니, 가능하면 헤더를 쓰세요. [설정 도우미](https://assembly-api-mcp.fly.dev/) 페이지에서 클라이언트별 설정 코드를 만들 수도 있습니다.
 
-> 국민참여입법센터 OC와 NABO 키는 요청으로 보낼 수 없습니다. `assembly_org type="lawmaking"`과 `get_nabo`를 쓰려면 로컬로 설치해 키를 넣으세요.
+> NABO 키는 요청으로 보낼 수 없습니다. 본인 키로 `get_nabo`를 쓰려면 로컬로 설치해 키를 넣으세요.
 
 ### claude.ai (웹) / Claude 모바일
 
@@ -122,7 +129,7 @@ claude mcp add --transport http assembly-api https://assembly-api-mcp.fly.dev/mc
 1. [ChatGPT](https://chatgpt.com) → **Explore GPTs** → **Create**
 2. **Configure** 탭 → **Actions** → **Create new action**
 3. **Import from URL**에 `https://assembly-api-mcp.fly.dev/openapi.json` 입력
-4. 인증키를 쓰려면 **Authentication** → **API Key** → **Custom**, 헤더 이름 `apikey`. 비워 두면 체험 모드
+4. 인증키를 쓰려면 **Authentication** → **API Key** → **Custom**, 헤더 이름 `apikey`. 비워 두면 운영자의 공용 키로 조회
 5. **Privacy policy URL** 입력 후 저장
 
 `?profile=full`을 붙이면 Full 전용 경로까지 가져옵니다. 이 경로는 호출할 때도 `profile=full` 인자가 필요합니다.
@@ -134,7 +141,7 @@ claude mcp add --transport http assembly-api https://assembly-api-mcp.fly.dev/mc
 MCP를 쓰지 않는 프로그램에서도 같은 자료를 조회할 수 있습니다. REST API는 MCP 도구를 그대로 부르므로 결과가 같습니다.
 
 ```bash
-# 의원 검색 (키 없이: 체험 모드)
+# 의원 검색 (키 없이: 운영자의 공용 키로 조회)
 curl "https://assembly-api-mcp.fly.dev/api/members?name=박주민"
 
 # 의안 검색 (키는 헤더로)
@@ -165,9 +172,9 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills/22236
 | 200 | 조회함 (`NOT_FOUND`, `LIMITED`, `INCOMPLETE` 포함) |
 | 400 | `MISSING_PARAMETER`, `INVALID_PARAMETER` |
 | 401 | `AUTH_ERROR`, `MISSING_KEY` |
-| 403 | Full 전용 경로를 `profile=full` 없이 호출 |
+| 403 | `PROFILE_REQUIRED`: Full 전용 경로를 `profile=full` 없이 호출 |
 | 404 | `UNKNOWN_API` 또는 없는 경로 |
-| 429 | `RATE_LIMITED` |
+| 429 | `RATE_LIMITED`. 주소별 요청 수를 넘은 경우에는 `Retry-After` 헤더도 옴 |
 | 502 | `UPSTREAM_ERROR`, `NETWORK_ERROR` |
 | 504 | `REQUEST_TIMEOUT` |
 
@@ -202,7 +209,7 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills/22236
 
 ## 직접 빌드
 
-코드를 고치거나 CLI를 쓰려면 저장소를 받아 빌드합니다.
+코드를 고치려면 저장소를 받아 빌드합니다. CLI만 쓸 때는 [저장소 없이](#cli에서) 실행할 수 있습니다.
 
 ```bash
 git clone https://github.com/hollobit/assembly-api-mcp.git
@@ -230,7 +237,7 @@ ASSEMBLY_API_KEY=발급받은_키
 npx tsx src/cli.ts test
 ```
 
-API별로 `✓`와 전체 건수가 나오고, 마지막 줄에 정상 작동한 API 수가 표시됩니다.
+API별로 `✓`와 전체 건수가 나오고, 마지막 줄에 정상 작동한 API 수가 표시됩니다. 실패가 있으면 종료 코드가 1입니다.
 
 ### 클라이언트에 직접 등록
 
@@ -259,8 +266,20 @@ Windows에서는 경로를 `"C:\\Users\\YOUR_USERNAME\\git\\assembly-api-mcp\\di
 ```bash
 MCP_TRANSPORT=http npm start
 # → http://localhost:3000/mcp     MCP 엔드포인트
-# → http://localhost:3000/health  상태 확인
+# → http://localhost:3000/health  상태 확인 (버전, 세션 수)
 ```
+
+다른 사람도 접속하는 서버라면 아래 환경 변수를 확인하세요.
+
+| 변수 | 기본값 | 설명 |
+|---|---|---|
+| `SHARE_SERVER_KEY` | `true` | 키를 보내지 않은 접속에 서버의 `ASSEMBLY_API_KEY`를 빌려준다. `false`면 그런 접속은 체험 모드(호출당 5건) |
+| `TRUST_PROXY` | `false` | 프록시 뒤에서 운영하면 `true`. `Fly-Client-IP`, `X-Forwarded-For` 헤더로 접속자 주소를 구분 |
+| `MAX_SESSIONS` | `200` | 동시에 유지하는 MCP 세션 수 |
+| `MAX_SESSIONS_PER_IP` | `20` | 한 주소가 동시에 가질 수 있는 MCP 세션 수 |
+| `REQUESTS_PER_MINUTE` | `120` | 한 주소가 1분에 보낼 수 있는 요청 수. 넘으면 HTTP 429. `0`이면 제한 없음 |
+
+자세한 설명은 [README](README.md#http-모드-직접-운영)에 있습니다.
 
 ### 브라우저 테스터
 
@@ -283,13 +302,21 @@ AI에게 그냥 물어보면 됩니다.
 
 ### CLI에서
 
+저장소 없이 npm 패키지로 실행합니다 (1.1.0부터).
+
 ```bash
-npx tsx src/cli.ts members --party 국민의힘 --size 5   # 의원 검색
-npx tsx src/cli.ts bills --name 부동산                 # 의안 검색
-npx tsx src/cli.ts activity --name 이해민              # 의원 의정활동
-npx tsx src/cli.ts pending --size 10                   # 계류 의안
-npx tsx src/cli.ts help                                # 전체 명령
+npx -y assembly-api-mcp cli members --party 국민의힘 --size 5   # 의원 검색
+npx -y assembly-api-mcp cli bills --name 부동산                 # 의안 검색
+npx -y assembly-api-mcp cli activity --name 이해민              # 의원 의정활동
+npx -y assembly-api-mcp cli pending --size 10                   # 계류 의안
+npx -y assembly-api-mcp cli help                                # 전체 명령
+
+# MCP 도구를 그대로 실행 (응답 JSON도 같음)
+npx -y assembly-api-mcp cli tools
+npx -y assembly-api-mcp cli call assembly_bill --bill-name 인공지능 --bill-type all
 ```
+
+저장소에서는 `npm run cli -- <명령>`으로 실행합니다. 종료 코드는 0 성공, 1 조회 실패, 2 사용법 오류입니다.
 
 ---
 
@@ -313,7 +340,10 @@ Claude Desktop을 완전히 종료(macOS: Cmd+Q, 트레이 아이콘까지)한 �
 
 ### 호출 한도 초과 (`RATE_LIMITED`)
 
-열린국회정보의 호출 한도를 넘었습니다(개발계정 기본 월 10,000건). 잠시 뒤 다시 시도하세요.
+원인은 두 가지입니다.
+
+- 열린국회정보가 정한 호출 한도(오류 메시지 기준 일별 한도)를 넘었습니다. 다음 날 다시 시도하세요. 공개 원격 서버를 키 없이 쓰고 있다면 본인 인증키를 넣으세요.
+- HTTP 서버가 정한 주소별 요청 수를 넘었습니다. `Retry-After` 헤더와 `hint`에 나온 시간이 지난 뒤 다시 시도하세요.
 
 ### 포트 충돌 (HTTP 모드)
 

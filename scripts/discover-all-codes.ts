@@ -19,7 +19,7 @@ import * as XLSX from "xlsx";
 // Config
 // ---------------------------------------------------------------------------
 
-const API_KEY = process.env.ASSEMBLY_API_KEY;
+const API_KEY = process.env.ASSEMBLY_API_KEY ?? "";
 if (!API_KEY || API_KEY === "sample") {
   console.error("ERROR: 실제 ASSEMBLY_API_KEY가 필요합니다 (sample 키 불가)");
   console.error("사용법: ASSEMBLY_API_KEY=your-key npx tsx scripts/discover-all-codes.ts");

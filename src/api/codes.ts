@@ -22,6 +22,8 @@ export const API_CODES = {
   MEMBER_BILLS: "nzmimeepazxkubdpn",
   /** 의안 통합검색 (AGE 필요, 17,626건@22대) */
   BILL_SEARCH: "TVBPMBILL11",
+  /** 의안정보 통합 (모든 제안자·의안종류, ERACO 필수: "제22대") */
+  ALL_BILLS: "ALLBILLV2",
   /** 의안 접수목록 (AGE 불필요, 118,682건) */
   BILL_RECEIVED: "BILLRCP",
   /** 의안 심사정보 (AGE 불필요, 35,329건) */

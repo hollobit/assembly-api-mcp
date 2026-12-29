@@ -9,7 +9,7 @@ import { registerPrompts } from "../../src/prompts/templates.js";
 
 function createTestConfig(): AppConfig {
   return {
-    apiKeys: { assemblyApiKey: "test-key", dataGoKrServiceKey: undefined, nanetApiKey: undefined, naboApiKey: undefined },
+    apiKeys: { assemblyApiKey: "test-key", dataGoKrServiceKey: undefined, nanetApiKey: undefined, naboApiKey: undefined, lawmakingOc: undefined },
     server: { transport: "stdio" as const, port: 3000, logLevel: "info" as const },
     cache: { enabled: false, ttlStatic: 86400, ttlDynamic: 3600 },
     apiResponse: { defaultType: "json" as const, defaultPageSize: 20, maxPageSize: 100 },
@@ -21,7 +21,7 @@ function createServer(): McpServer {
   return new McpServer({ name: "test-server", version: "0.0.1" });
 }
 
-function getRegisteredPrompts(server: McpServer): Record<string, { handler: (...args: unknown[]) => Promise<unknown> }> {
+function getRegisteredPrompts(server: McpServer): Record<string, { callback: (...args: unknown[]) => Promise<unknown> }> {
   return (server as any)._registeredPrompts;
 }
 

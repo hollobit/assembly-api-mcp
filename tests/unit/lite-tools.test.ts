@@ -52,7 +52,7 @@ describe("Lite 도구 등록 검증", () => {
     };
 
     const mockConfig = {
-      apiKeys: { assemblyApiKey: "test", dataGoKrServiceKey: undefined, nanetApiKey: undefined, naboApiKey: undefined },
+      apiKeys: { assemblyApiKey: "test", dataGoKrServiceKey: undefined, nanetApiKey: undefined, naboApiKey: undefined, lawmakingOc: undefined },
       server: { transport: "stdio" as const, port: 3000, logLevel: "info" as const },
       cache: { enabled: false, ttlStatic: 0, ttlDynamic: 0 },
       apiResponse: { defaultType: "json" as const, defaultPageSize: 20, maxPageSize: 100 },

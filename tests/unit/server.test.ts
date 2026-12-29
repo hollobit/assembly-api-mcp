@@ -13,6 +13,7 @@ function createTestConfig(overrides?: Partial<AppConfig>): AppConfig {
       dataGoKrServiceKey: undefined,
       nanetApiKey: undefined,
       naboApiKey: undefined,
+      lawmakingOc: undefined,
     },
     server: { transport: "stdio", port: 0, logLevel: "info" },
     cache: { enabled: false, ttlStatic: 86400, ttlDynamic: 3600 },

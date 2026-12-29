@@ -1,6 +1,6 @@
 # MCP 도구가 쓰는 국회 API 코드
 
-> 기준: v1.0.0 (2026-12-29)
+> 기준: v1.1.0 (2026-12-29)
 > API명과 필수 인자는 서버에 내장된 카탈로그(`src/api/catalog.generated.ts`)의 값입니다.
 > 도구의 인자와 동작은 [tool-mapping.md](tool-mapping.md)를 참조하세요.
 
@@ -8,7 +8,7 @@
 
 | 출처 | API 수 | 접근 방법 | 인증키 |
 |---|---|---|---|
-| 열린국회정보 (open.assembly.go.kr) | 281개 (호출 코드가 확인된 것 276개) | 전용 도구 또는 `query_assembly` | `ASSEMBLY_API_KEY` (선택. 없으면 호출당 5건) |
+| 열린국회정보 (open.assembly.go.kr) | 281개 (호출 코드가 확인된 것 276개) | 전용 도구 또는 `query_assembly` | `ASSEMBLY_API_KEY` (선택. 없으면 호출당 5건. HTTP 서버는 접속자가 키를 보내지 않으면 서버의 키를 쓰며, `SHARE_SERVER_KEY=false`로 끌 수 있음) |
 | 국민참여입법센터 (lawmaking.go.kr) | 8개 | `assembly_org type="lawmaking"` | `LAWMKING_OC` (필수) |
 | 국회예산정책처 (nabo.go.kr) | 3개 | `get_nabo` | `NABO_API_KEY` (필수) |
 
@@ -51,7 +51,7 @@
 | `nzpltgfqabtcpsmai` | 법률안 심사 및 처리(처리의안) | `AGE` | status="processed" |
 | `nxjuyqnxadtotdrbw` | 법률안 심사 및 처리(최근 본회의처리 의안) | `AGE` | status="recent" |
 | `ENBCONFBILL` | (영문)최신 처리 의안 | - | status="recent" + lang="en" |
-| `nxtkyptyaolzcbfwl` | 법률안 심사 및 처리(위원회안, 대안) | - | bill_type="alternative" |
+| `ALLBILLV2` | 의안정보 통합 API | - (도구가 `ERACO`를 보냄) | bill_type: 위원회 대안, 정부 제출, 전체 검색 |
 | `ALLBILL` | 의안정보 통합 API | `BILL_NO` | bill_id (의안번호): 상세·심사경과 |
 | `BILLINFODETAIL` | 의안 상세정보 | `BILL_ID` | bill_id (의안ID): 상세·심사경과 |
 | `BILLINFOPPSR` | 의안 제안자정보 | `BILL_ID` | bill_id: 제안자 명단 |
@@ -65,6 +65,8 @@
 | `BILLCNTLAWDIV` | 처리 의안통계(의안종류별ㆍ위원회별) | `ERACO` | stats_detail=true: 의안종류별 |
 | `BILLCNTLAWCMIT` | 처리 의안통계(위원회별 법률안) | `ERACO` | stats_detail=true: 위원회별 법률안 |
 | `BILLCNTRSVT` | 계류의안 통계 | - | stats_detail=true: 계류의안 |
+
+`ALLBILLV2`는 내장 카탈로그에 없는 코드입니다. 도구는 `ERACO`(제22대), `BILL_NM`(의안명), `JRCMIT_NM`(소관위원회), `PPSR_KND`(위원장, 정부)로 거릅니다. 1.0에서 `bill_type="alternative"`가 쓰던 `nxtkyptyaolzcbfwl`은 의안명 조건이 전달되지 않아 1.1.0에서 바꿨습니다.
 
 제안이유와 주요내용 본문은 열린국회정보가 API로 제공하지 않습니다. 응답의 상세링크(의안정보시스템)에서 확인합니다.
 
@@ -176,7 +178,7 @@ API를 호출하지 않고 내장 카탈로그에서 찾습니다. 카탈로그�
 | `CLAWSTATE` | 위원회별 개정대상 법률 현황 | - | 개정대상 법률 |
 | `nbiwfpqbaipwgkhfr` | 위원회 자료실 | - | include_resources=true: 자료실 |
 
-위원 명단이 필요하면 `assembly_org(committee_name="…", include_members=true)`를 쓰세요.
+`committee_name`을 주면 위원 명단이 기본으로 포함됩니다. Lite에서는 `assembly_org(committee_name="…", include_members=true)`를 씁니다.
 
 ### 9. petition_detail
 
