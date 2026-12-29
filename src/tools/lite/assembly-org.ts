@@ -20,6 +20,8 @@ import { formatToolError } from "../helpers.js";
 import { getPetitionDetail, listPetitions } from "../shared/petitions.js";
 import { registerAssemblyTool } from "../shared/register.js";
 import { pageParam, pageSizeParam } from "../shared/paging.js";
+import { fetchWhole } from "../shared/fetch-whole.js";
+import { noteIgnored } from "../../api/request-context.js";
 
 // lawmaking API 응답에서 리스트 추출 헬퍼
 function extractLawmakingRows(result: Record<string, unknown>): Record<string, unknown>[] {
@@ -97,17 +99,22 @@ function detectLawmakingCategory(params: OrgParams): LawmakingCategory {
 // Committee handler
 // ---------------------------------------------------------------------------
 
+const COMMITTEE_LIST_FETCH_SIZE = 1000;
+
 async function handleCommittee(
   params: OrgParams,
   api: ReturnType<typeof createApiClient>,
   maxPageSize: number,
 ) {
-  const queryParams: Record<string, string | number> = {};
-  if (params.page) queryParams.pIndex = params.page;
-  if (params.page_size) queryParams.pSize = Math.min(params.page_size, maxPageSize);
-
   const committeeApiCode = params.lang === "en" ? "ENCMITINFO" : API_CODES.COMMITTEE_INFO;
-  const result = await api.fetchOpenAssembly(committeeApiCode, queryParams);
+  // 이름으로 거르거나 쪽을 지정하지 않았으면 목록 전체가 필요하다 (한 쪽만 보고 "없음"·"전부"라 답하지 않는다)
+  const paged = !params.committee_name && (params.page !== undefined || params.page_size !== undefined);
+  const result = paged
+    ? await api.fetchOpenAssembly(committeeApiCode, {
+        pIndex: params.page ?? 1,
+        ...(params.page_size ? { pSize: Math.min(params.page_size, maxPageSize) } : {}),
+      })
+    : await fetchWhole(api, committeeApiCode, { pSize: COMMITTEE_LIST_FETCH_SIZE });
   let rows = result.rows;
 
   if (params.committee_name) {
@@ -118,9 +125,12 @@ async function handleCommittee(
   }
 
   let membersMap: ReadonlyMap<string, readonly Record<string, unknown>[]> = new Map();
+  // 위원 명단은 위원회를 지정했을 때만 붙인다
+  if (params.include_members && !params.committee_name) noteIgnored("include_members");
 
   if (params.include_members && params.committee_name && rows.length > 0) {
-    const membersResult = await api.fetchOpenAssembly(
+    const membersResult = await fetchWhole(
+      api,
       API_CODES.COMMITTEE_MEMBERS,
       { pSize: 600 },
     );
@@ -158,7 +168,7 @@ async function handleCommittee(
     return base;
   });
 
-  return { total: formatted.length, items: formatted };
+  return { total: paged ? result.totalCount : formatted.length, items: formatted };
 }
 
 // ---------------------------------------------------------------------------

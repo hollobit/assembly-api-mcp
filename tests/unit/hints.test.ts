@@ -14,7 +14,7 @@ describe("다음 페이지 안내", () => {
     ["중간 쪽", { page: 2 }, 45, 20, ["다음 페이지: page=3"]],
     ["마지막 쪽", { page: 3 }, 45, 5, []],
     ["딱 나누어떨어지는 마지막 쪽", { page: 2 }, 40, 20, []],
-    ["page_size 지정", { page: 2, page_size: 5 }, 11, 5, ["다음 페이지: page=3"]],
+    ["page_size 지정", { page: 2, page_size: 5 }, 11, 5, ["다음 페이지: page=3, page_size=5"]],
     ["page_size 지정 마지막 쪽", { page: 3, page_size: 5 }, 11, 1, []],
     ["빈 결과", {}, 45, 0, []],
   ])("%s", (_label, args, total, returned, expected) => {
@@ -23,7 +23,7 @@ describe("다음 페이지 안내", () => {
 
   // 도구는 page_size를 최대 100으로 줄여 조회한다: 2쪽까지 200건을 받았고 100건이 남았다
   it("page_size가 최대값을 넘어도 남은 쪽을 안내한다", () => {
-    expect(nextPage({ page: 2, page_size: 500 }, 300, 100)).toEqual(["다음 페이지: page=3"]);
+    expect(nextPage({ page: 2, page_size: 500 }, 300, 100)).toEqual(["다음 페이지: page=3, page_size=100"]);
   });
 });
 

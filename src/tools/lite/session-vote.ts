@@ -8,6 +8,7 @@
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
 import { isBillNo, resolveBill, assertBillAge } from "../shared/bill-lookup.js";
+import { fetchWhole } from "../shared/fetch-whole.js";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -96,7 +97,7 @@ async function handleBillVote(
 
   const [summary, members] = await Promise.all([
     api.fetchOpenAssembly(API_CODES.VOTE_BY_BILL, { AGE: age, BILL_ID: billId, pSize: 1 }),
-    api.fetchOpenAssembly(MEMBER_VOTE_API, { AGE: age, BILL_ID: billId, pSize: MEMBER_VOTE_PAGE_SIZE })
+    fetchWhole(api, MEMBER_VOTE_API, { AGE: age, BILL_ID: billId, pSize: MEMBER_VOTE_PAGE_SIZE })
       .catch((err: unknown) => ({ failure: err instanceof Error ? err.message : String(err) })),
   ]);
   const memberFailure = "failure" in members ? members.failure : undefined;

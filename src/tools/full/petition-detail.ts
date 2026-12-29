@@ -13,6 +13,7 @@ import { formatToolError } from "../helpers.js";
 import { getPetitionDetail, listPetitions } from "../shared/petitions.js";
 import { registerAssemblyTool } from "../shared/register.js";
 import { pageParam, pageSizeParam } from "../shared/paging.js";
+import { fetchWhole } from "../shared/fetch-whole.js";
 
 export function registerPetitionDetailTool(
   server: McpServer,
@@ -64,7 +65,7 @@ type Api = ReturnType<typeof createApiClient>;
 
 async function fetchPetitionStats(api: Api, age: number) {
   // PTTCNTMAIN은 ERACO(대수) 필수. 위원회별 접수·처리 건수를 돌려준다.
-  const result = await api.fetchOpenAssembly("PTTCNTMAIN", {
+  const result = await fetchWhole(api, "PTTCNTMAIN", {
     ERACO: `제${age}대`,
     pSize: 100,
   });

@@ -71,8 +71,8 @@ describe("query_assembly — 원시 쪽 인자와 최상위 쪽 인자", () => {
 
     expect(numbers(raw.payload)).toEqual(numbers(top.payload));
     expect(numbers(raw.payload)[0]).toBe("2200016");
-    expect(raw.payload.next).toEqual(["다음 페이지: page=5"]);
-    expect(top.payload.next).toEqual(["다음 페이지: page=5"]);
+    expect(raw.payload.next).toEqual(["다음 페이지: page=5, page_size=5"]);
+    expect(top.payload.next).toEqual(["다음 페이지: page=5, page_size=5"]);
   });
 
   it("마지막 9쪽은 2건이고 다음 쪽 안내가 없다", async () => {

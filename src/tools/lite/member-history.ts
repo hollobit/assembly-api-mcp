@@ -8,6 +8,7 @@
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES } from "../../api/codes.js";
 import { fetchAllRows, INCOMPLETE_NOTICE } from "../shared/fetch-all.js";
+import { fetchWhole } from "../shared/fetch-whole.js";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -102,7 +103,7 @@ async function fetchHistoryStats(
   const keys = (eraLabel ? Object.keys(HISTORY_STATS) : ["election_info"]) as readonly (keyof typeof HISTORY_STATS)[];
 
   const settled = await Promise.allSettled(
-    keys.map((key) => api.fetchOpenAssembly(HISTORY_STATS[key].code, { pSize: STATS_PAGE_SIZE })),
+    keys.map((key) => fetchWhole(api, HISTORY_STATS[key].code, { pSize: STATS_PAGE_SIZE })),
   );
 
   const sections = Object.fromEntries(

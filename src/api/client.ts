@@ -117,8 +117,8 @@ export function createApiClient(config: AppConfig) {
     const result = await fetchCached(apiCode, { ...params, pIndex: 1 });
     const start = (page - 1) * size;
     const rows = result.rows.slice(start, start + size);
-    // 요청한 범위가 받은 표본을 넘어가는데 전체는 더 있다: 일부만 본 것이다
-    if (result.totalCount > result.rows.length && start + size > result.rows.length) noteTruncated();
+    // 전체가 표본보다 많으면 어느 쪽을 요청했든 일부만 본 것이다 (작은 page_size로 표본 안쪽만 봐도 마찬가지)
+    if (result.totalCount > result.rows.length) noteTruncated();
     return { ...result, rows };
   }
 

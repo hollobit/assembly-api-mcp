@@ -17,6 +17,7 @@ import { mcpLogger } from "./mcp-logger.js";
 // fast-xml-parser for XML responses
 import { XMLParser } from "fast-xml-parser";
 import { USER_AGENT } from "../version.js";
+import { looksLikeHtml } from "./text.js";
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -123,6 +124,9 @@ export function createNaboClient(config: AppConfig) {
     }
 
     const text = await response.text();
+    if (looksLikeHtml(text)) {
+      throw new Error("NABO API가 자료 대신 웹 화면을 돌려주었습니다(점검 중이거나 주소·인증키 오류). 잠시 뒤 다시 조회하세요.");
+    }
     let parsed: NaboListResponse;
 
     // NABO API returns JSON by default (not XML)

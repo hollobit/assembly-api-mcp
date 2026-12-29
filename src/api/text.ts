@@ -69,3 +69,11 @@ export function cleanRow(row: Readonly<Record<string, unknown>>): Record<string,
     Object.entries(row).map(([key, value]) => [key, typeof value === "string" ? cleanText(value) : value]),
   );
 }
+
+/**
+ * 본문이 자료가 아니라 웹 화면(점검 안내·로그인·오류 페이지)인지.
+ * XML 해석기는 HTML도 그럴듯한 객체로 바꾸므로, 걸러 내지 않으면 "자료 0건"으로 읽힌다.
+ */
+export function looksLikeHtml(body: string): boolean {
+  return /^\s*(<!doctype\s+html|<html[\s>])/i.test(body);
+}

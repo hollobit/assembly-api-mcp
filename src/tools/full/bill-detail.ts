@@ -31,6 +31,7 @@ import {
 } from "../shared/bill-sections.js";
 import { pageSizeParam } from "../shared/paging.js";
 import { registerAssemblyTool } from "../shared/register.js";
+import { fetchWhole } from "../shared/fetch-whole.js";
 
 const ALL_FIELDS = [
   "detail", "lifecycle", "proposers", "meetings", "minutes", "vote", "budget", "summary",
@@ -237,14 +238,19 @@ async function fetchVote(
   };
 }
 
+const BUDGET_FETCH_SIZE = 100;
+
 async function fetchBudget(
   api: ApiClient,
   billId: string,
 ): Promise<Record<string, unknown> | undefined> {
   const [review, preliminary] = await Promise.allSettled([
-    api.fetchOpenAssembly("BUDGETJUDGE", { BILL_ID: billId }),
-    api.fetchOpenAssembly("BUDGETADJUDGE", { BILL_ID: billId }),
+    fetchWhole(api, "BUDGETJUDGE", { BILL_ID: billId, pSize: BUDGET_FETCH_SIZE }),
+    fetchWhole(api, "BUDGETADJUDGE", { BILL_ID: billId, pSize: BUDGET_FETCH_SIZE }),
   ]);
+  // 둘 중 하나라도 실패하면 "예산 심사 없음"이나 반쪽 결과로 답하지 않는다
+  const failed = [review, preliminary].find((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (failed) throw failed.reason instanceof Error ? failed.reason : new Error(String(failed.reason));
   const reviewRows = review.status === "fulfilled" ? review.value.rows : [];
   const preliminaryRows = preliminary.status === "fulfilled" ? preliminary.value.rows : [];
   if (reviewRows.length === 0 && preliminaryRows.length === 0) return undefined;

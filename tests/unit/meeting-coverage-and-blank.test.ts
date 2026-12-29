@@ -48,8 +48,8 @@ describe("회의 상세 — 하위 목록의 조회 범위", () => {
   it.each([101, 318])("의안 %i건이면 100건과 전체 건수, 다음 쪽 안내를 싣는다", async (count) => {
     const result = await handleMeeting(meeting(count, count).api, { conf_id: "N1" }, LIMITS);
     expect(result.bills).toHaveLength(100);
-    expect((result.coverage as Coverage).bills).toEqual({ total: count, returned: 100, from: 1 });
-    expect(String(result.notice)).toContain('conf_id="N1", page=2');
+    expect((result.coverage as Coverage).bills).toEqual({ total: count, returned: 100, from: 1, remaining: count - 100 });
+    expect(String(result.notice)).toContain('conf_id="N1", page=2, page_size=100)');
     expect(String(result.notice)).toContain("VCONFBILLLIST");
   });
 
@@ -58,7 +58,7 @@ describe("회의 상세 — 하위 목록의 조회 범위", () => {
     const second = await handleMeeting(fake.api, { conf_id: "N1", page: 2 }, LIMITS);
     const last = await handleMeeting(fake.api, { conf_id: "N1", page: 4 }, LIMITS);
     expect((second.bills as { 의안ID: string }[])[0].의안ID).toBe("PRC_101");
-    expect((second.coverage as Coverage).bills).toEqual({ total: 318, returned: 100, from: 101 });
+    expect((second.coverage as Coverage).bills).toEqual({ total: 318, returned: 100, from: 101, remaining: 118 });
     expect(last.bills).toHaveLength(18);
     expect(String(last.notice)).toContain("마지막");
     expect(String(last.notice)).not.toContain("page=5");

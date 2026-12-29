@@ -20,6 +20,20 @@ export function termStartYear(age: number): number | undefined {
 }
 
 /**
+ * 날짜 접두(YYYY, YYYY-MM, YYYY-MM-DD)가 가리키는 기간에 걸쳐 있는 대수들 (이른 순).
+ * 2024-05는 5월 29일까지 21대, 30일부터 22대라 둘 다 돌려준다. 규칙 밖이면 빈 배열.
+ */
+export function agesInPeriod(prefix: string): readonly number[] {
+  const match = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/.exec(prefix.trim());
+  if (!match) return [];
+  const [, year, month, day] = match;
+  const first = `${year}-${month ?? "01"}-${day ?? "01"}`;
+  const last = `${year}-${month ?? "12"}-${day ?? "31"}`;
+  const ages = [ageForDate(first), ageForDate(last)].filter((age): age is number => age !== undefined);
+  return [...new Set(ages)].sort((a, b) => a - b);
+}
+
+/**
  * 날짜(YYYY, YYYY-MM, YYYY-MM-DD)가 속한 대수.
  * 연도만 주면 그 해에 시작한 대수를 고른다. 규칙 밖이면 undefined.
  */

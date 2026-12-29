@@ -12,6 +12,8 @@ import { API_CODES } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
 import { registerAssemblyTool } from "../shared/register.js";
 import { pageSizeParam } from "../shared/paging.js";
+import { fetchWhole } from "../shared/fetch-whole.js";
+import { noteIgnored } from "../../api/request-context.js";
 
 /** 위원 명단은 전체(약 450명)를 받아 위원회로 거른다 */
 const ALL_MEMBERS_FETCH_SIZE = 1000;
@@ -41,10 +43,13 @@ export function registerCommitteeDetailTool(
       try {
         const pSize = Math.min(params.page_size ?? 100, config.apiResponse.maxPageSize);
 
-        const committeeParams: Record<string, string | number> = { pSize };
+        // 위원회 목록은 역대 위원회까지 360개가 넘는다. 이름으로 거르려면 전부 받아야 한다 (page_size는 부가 목록의 크기다).
+        const committeeParams: Record<string, string | number> = { pSize: ALL_MEMBERS_FETCH_SIZE };
         if (params.age) committeeParams.AGE = params.age;
 
-        const committeeResult = await api.fetchOpenAssembly(
+        // 이름으로 거르려면 목록 전체가 필요하다. 한 쪽만 보고 "없음"이라 답하지 않는다.
+        const committeeResult = await fetchWhole(
+          api,
           API_CODES.COMMITTEE_INFO,
           committeeParams,
         );
@@ -73,6 +78,9 @@ export function registerCommitteeDetailTool(
 
         let members: readonly Record<string, unknown>[] = [];
         let amendmentTargets: readonly Record<string, unknown>[] = [];
+        // 앞의 page_size건만 싣는 목록의 전체 건수 (더 있으면 응답에 함께 적는다)
+        let amendmentTotal = 0;
+        let resourceTotal = 0;
         // 실패한 부가 조회. 빈 결과와 구분해 알린다.
         const sectionErrors: Record<string, string> = {};
         const reason = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -84,14 +92,17 @@ export function registerCommitteeDetailTool(
           // 위원 명단
           if (shouldIncludeMembers) {
             parallelFetches.push(
-              api.fetchOpenAssembly(API_CODES.COMMITTEE_MEMBERS, { pSize: ALL_MEMBERS_FETCH_SIZE }),
+              fetchWhole(api, API_CODES.COMMITTEE_MEMBERS, { pSize: ALL_MEMBERS_FETCH_SIZE }),
             );
           } else {
             parallelFetches.push(Promise.resolve({ rows: [] }));
           }
 
           // 개정대상 법률 현황
-          parallelFetches.push(api.fetchOpenAssembly("CLAWSTATE", { pSize }));
+          parallelFetches.push(api.fetchOpenAssembly("CLAWSTATE", { pSize }).then((r) => {
+            amendmentTotal = r.totalCount;
+            return r;
+          }));
 
           const [memberResult, amendmentResult] = await Promise.allSettled(parallelFetches);
 
@@ -120,7 +131,8 @@ export function registerCommitteeDetailTool(
           }
         } else if (shouldIncludeMembers && committees.length > 0) {
           const memberParams: Record<string, string | number> = { pSize: ALL_MEMBERS_FETCH_SIZE };
-          const memberResult = await api.fetchOpenAssembly(
+          const memberResult = await fetchWhole(
+            api,
             API_CODES.COMMITTEE_MEMBERS,
             memberParams,
           );
@@ -136,12 +148,14 @@ export function registerCommitteeDetailTool(
           }));
         }
 
-        // 위원회 자료실 (옵션)
+        // 위원회 자료실 (옵션). 위원회를 지정했을 때만 조회한다.
+        if (params.include_resources && !params.committee_name) noteIgnored("include_resources");
         let resources: readonly Record<string, unknown>[] = [];
         if (params.include_resources && params.committee_name && committees.length > 0) {
           try {
             const resourceResult = await api.fetchOpenAssembly("nbiwfpqbaipwgkhfr", { pSize });
             resources = resourceResult.rows;
+            resourceTotal = resourceResult.totalCount;
           } catch (err: unknown) {
             sectionErrors.resources = reason(err);
           }
@@ -161,9 +175,11 @@ export function registerCommitteeDetailTool(
         }
         if (amendmentTargets.length > 0) {
           response.amendment_targets = amendmentTargets;
+          if (amendmentTotal > amendmentTargets.length) response.amendment_targets_total = amendmentTotal;
         }
         if (resources.length > 0) {
           response.resources = resources;
+          if (resourceTotal > resources.length) response.resources_total = resourceTotal;
         }
 
         return {
