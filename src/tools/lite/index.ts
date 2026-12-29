@@ -6,7 +6,7 @@
  * - assembly_bill (의안 검색+추적+통계)
  * - assembly_session (일정+회의록+표결)
  * - assembly_org (위원회+청원+입법예고)
- * - discover_apis (276개 API 탐색, 기존 재사용)
+ * - discover_apis (전체 API 탐색, 기존 재사용)
  * - query_assembly (범용 API 호출, 기존 재사용)
  */
 

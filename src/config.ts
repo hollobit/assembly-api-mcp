@@ -109,16 +109,36 @@ function parseProfile(raw: string): "lite" | "full" {
 }
 
 // ---------------------------------------------------------------------------
+// API key
+// ---------------------------------------------------------------------------
+
+/** 인증키 없음 (체험 모드) */
+export const NO_API_KEY = "";
+
+/** 과거 문서가 안내하던 공용 키. 열린국회정보가 더 이상 받지 않아 키 없음으로 취급한다. */
+const LEGACY_SAMPLE_KEY = "sample";
+
+/** 인증키 없이 호출할 때 열린국회정보가 돌려주는 최대 건수 (pIndex·pSize 무시) */
+export const KEYLESS_ROW_LIMIT = 5;
+
+export const API_KEY_GUIDE =
+  "https://open.assembly.go.kr → 회원가입 → 마이페이지 → OPEN API → 인증키 발급 (무료)";
+
+/** 실제 인증키가 설정되어 있는지 */
+export function hasAssemblyKey(config: Pick<AppConfig, "apiKeys">): boolean {
+  const key = config.apiKeys.assemblyApiKey.trim();
+  return key !== NO_API_KEY && key.toLowerCase() !== LEGACY_SAMPLE_KEY;
+}
+
+// ---------------------------------------------------------------------------
 // Config loader
 // ---------------------------------------------------------------------------
 
 export function loadConfig(): AppConfig {
   return {
     apiKeys: {
-      assemblyApiKey: requireEnv(
-        "ASSEMBLY_API_KEY",
-        "https://open.assembly.go.kr → 회원가입 → 마이페이지 → OPEN API → 인증키 발급",
-      ),
+      // 키가 없어도 시작한다 (체험 모드: 호출당 5건). 안내는 호출 시점에 한다.
+      assemblyApiKey: optionalEnv("ASSEMBLY_API_KEY") ?? NO_API_KEY,
       dataGoKrServiceKey: optionalEnv("DATA_GO_KR_SERVICE_KEY"),
       nanetApiKey: optionalEnv("NANET_API_KEY"),
       naboApiKey: optionalEnv("NABO_API_KEY"),
@@ -158,7 +178,7 @@ export function loadConfig(): AppConfig {
 export function loadRemoteConfig(): AppConfig {
   return {
     apiKeys: {
-      assemblyApiKey: optionalEnv("ASSEMBLY_API_KEY") ?? "sample",
+      assemblyApiKey: optionalEnv("ASSEMBLY_API_KEY") ?? NO_API_KEY,
       dataGoKrServiceKey: optionalEnv("DATA_GO_KR_SERVICE_KEY"),
       nanetApiKey: optionalEnv("NANET_API_KEY"),
       naboApiKey: optionalEnv("NABO_API_KEY"),
@@ -195,13 +215,14 @@ export function loadRemoteConfig(): AppConfig {
  */
 export function overrideConfigFromParams(
   base: AppConfig,
-  params: { key?: string; profile?: string },
+  params: { key?: string; profile?: string; lawmakingOc?: string },
 ): AppConfig {
   return {
     ...base,
     apiKeys: {
       ...base.apiKeys,
       assemblyApiKey: params.key ?? base.apiKeys.assemblyApiKey,
+      lawmakingOc: params.lawmakingOc ?? base.apiKeys.lawmakingOc,
     },
     profile: params.profile
       ? parseProfile(params.profile)
@@ -216,7 +237,7 @@ export function overrideConfigFromParams(
 export const API_BASE_URLS = {
   /** 열린국회정보 */
   openAssembly: "https://open.assembly.go.kr/portal/openapi",
-  /** 공공데이터포털 -国会 */
+  /** 공공데이터포털 -국회 */
   dataGoKr: "http://apis.data.go.kr/9710000",
   /** 국회도서관 */
   nanet: "https://www.nanet.go.kr",
@@ -225,23 +246,3 @@ export const API_BASE_URLS = {
   /** 국민참여입법센터 */
   lawmaking: "https://opinion.lawmaking.go.kr/rest",
 } as const;
-
-// ---------------------------------------------------------------------------
-// Error Code Map
-// ---------------------------------------------------------------------------
-
-export const ASSEMBLY_ERROR_CODES: Record<string, string> = {
-  "INFO-000": "정상 처리",
-  "INFO-100": "인증키가 입력되지 않았습니다. ASSEMBLY_API_KEY를 확인하세요.",
-  "INFO-200": "유효하지 않은 인증키입니다. 열린국회정보에서 키를 재발급하세요.",
-  "INFO-300": "요청 제한 횟수를 초과했습니다. Rate limit: 개발계정 10,000/월",
-  "ERROR-300": "필수 파라미터가 누락되었습니다.",
-  "ERROR-331": "파라미터 타입이 올바르지 않습니다.",
-  "ERROR-332": "파라미터 값이 유효하지 않습니다.",
-  "ERROR-333": "조회 범위를 초과했습니다.",
-  "ERROR-500": "서버 내부 오류가 발생했습니다.",
-  "ERROR-600": "데이터베이스 오류가 발생했습니다.",
-  "ERROR-601": "SQL 오류가 발생했습니다.",
-  "DATA-000": "해당 조건의 데이터가 없습니다.",
-  "DATA-001": "데이터 한계를 초과했습니다.",
-};

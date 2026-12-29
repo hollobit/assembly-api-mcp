@@ -1,214 +1,219 @@
-# MCP 도구 - 국회 API + 국민참여입법센터 매핑
+# MCP 도구가 쓰는 국회 API 코드
 
-> 최종 검증일: 2026-04-11 (v0.6.0)
-> 279개 API 코드 등록 (271国会 + 8 국민참여입법센터)
-> 도구 매핑 상세는 [tool-mapping.md](tool-mapping.md) 참조
+> 기준: v1.0.0 (2026-12-29)
+> API명과 필수 인자는 서버에 내장된 카탈로그(`src/api/catalog.generated.ts`)의 값입니다.
+> 도구의 인자와 동작은 [tool-mapping.md](tool-mapping.md)를 참조하세요.
 
----
+서버가 접근하는 API는 세 곳입니다.
 
-## Lite 프로필 도구 (6개)
+| 출처 | API 수 | 접근 방법 | 인증키 |
+|---|---|---|---|
+| 열린국회정보 (open.assembly.go.kr) | 281개 (호출 코드가 확인된 것 276개) | 전용 도구 또는 `query_assembly` | `ASSEMBLY_API_KEY` (선택. 없으면 호출당 5건) |
+| 국민참여입법센터 (lawmaking.go.kr) | 8개 | `assembly_org type="lawmaking"` | `LAWMKING_OC` (필수) |
+| 국회예산정책처 (nabo.go.kr) | 3개 | `get_nabo` | `NABO_API_KEY` (필수) |
 
-Lite 프로필은 도메인 엔티티 기반 6개 도구로 전체 API를 효율적으로 활용합니다.
-
-### 1. assembly_member -- 의원 검색+분석
-
-| API 코드 | API명 | 비고 |
-|----------|-------|------|
-| `nwvrqwxyaytdsfvhu` | 국회의원 인적사항 | 295건, AGE 불필요 |
-
-- **파라미터**: `HG_NM`(이름), `POLY_NM`(정당), `ORIG_NM`(선거구)
-- **응답 필드**: HG_NM, HJ_NM, ENG_NM, BTH_DATE, POLY_NM, ORIG_NM, REELE_GBN_NM, ELECT_GBN_NM, CMITS, TEL_NO, E_MAIL, HOMEPAGE, 사진(`https://www.assembly.go.kr/photo/{MONA_CD}.jpg`), 의원코드(MONA_CD)
-- **참고**: 결과 1건이면 상세 정보 자동 반환, 소속위원회 필터는 클라이언트 측 처리
-
-### 2. search_bills -- 의안 검색/상세/상태 필터
-
-| API 코드 | API명 | 용도 | 비고 |
-|----------|-------|------|------|
-| `nzmimeepazxkubdpn` | 의원 발의법률안 | 기본 검색 (status=all) | AGE 필요 |
-| `nwbqublzajtcqpdae` | 계류의안 | status=pending | 13,006건, AGE 불필요 |
-| `nzpltgfqabtcpsmai` | 처리의안 | status=processed | 4,620건, AGE 필요 |
-| `nxjuyqnxadtotdrbw` | 최근 본회의 부의안건 | status=recent | AGE 필요 |
-| `BILLINFODETAIL` | 의안 상세정보 | bill_id 지정 시 | BILL_ID 필요 |
-
-### 3. get_schedule -- 국회 일정
-
-| API 코드 | API명 | 비고 |
-|----------|-------|------|
-| `ALLSCHEDULE` | 국회일정 통합 | 90,201건, AGE 불필요 |
-
-- **파라미터**: `SCH_DT`(날짜), `CMIT_NM`(위원회명)
-- **참고**: 날짜 범위 필터링, 키워드 필터링은 클라이언트 측 처리
-
-### 4. search_meetings -- 회의록 검색
-
-| API 코드 | API명 | 용도 | 비고 |
-|----------|-------|------|------|
-| `nzbyfwhwaoanttzje` | 본회의 회의록 | meeting_type=본회의 | DAE_NUM + CONF_DATE 필요 |
-| `ncwgseseafwbuheph` | 위원회 회의록 | meeting_type=위원회/소위원회 (기본) | DAE_NUM + CONF_DATE 필요 |
-| `VCONFAPIGCONFLIST` | 국정감사 회의록 | meeting_type=국정감사 | ERACO 필요 |
-| `VCONFCFRMCONFLIST` | 인사청문회 회의록 | meeting_type=인사청문회 | ERACO 필요 |
-| `VCONFPHCONFLIST` | 공청회 회의록 | meeting_type=공청회 | ERACO 필요 |
-
-### 5. get_votes -- 표결 결과
-
-| API 코드 | API명 | 용도 | 비고 |
-|----------|-------|------|------|
-| `ncocpgfiaoituanbr` | 의안별 표결현황 | bill_id 지정 시 의원별 상세 | 1,352건, AGE 필요 |
-| `nwbpacrgavhjryiph` | 본회의 표결정보 | bill_id 미지정 시 전체 목록 | 1,315건, AGE 필요 |
-
-### 6. analyze_legislator -- 의원 종합분석 (체인)
-
-3개 API를 병렬 호출하여 의원의 의정활동을 종합 분석합니다.
-
-| API 코드 | API명 | 용도 |
-|----------|-------|------|
-| `nwvrqwxyaytdsfvhu` | 국회의원 인적사항 | 인적사항 조회 |
-| `nzmimeepazxkubdpn` | 의원 발의법률안 | 발의 법안 목록 |
-| `nwbpacrgavhjryiph` | 본회의 표결정보 | 표결 참여 현황 |
-
-### 7. track_legislation -- 주제별 법안 추적 (체인)
-
-키워드로 관련 법안을 검색하고 심사 이력을 조회합니다.
-
-| API 코드 | API명 | 용도 |
-|----------|-------|------|
-| `nzmimeepazxkubdpn` | 의원 발의법률안 | 키워드별 법안 검색 |
-| `BILLJUDGE` | 의안 심사정보 | 심사 이력 조회 (옵션) |
-
-### 8. discover_apis -- API 탐색
-
-| API 코드 | API명 | 비고 |
-|----------|-------|------|
-| `OPENSRVAPI` | OPEN API 전체 현황 | 276건 |
-
-### 9. query_assembly -- 범용 API 호출
-
-임의의 API 코드를 직접 호출할 수 있는 범용 도구입니다.
-
-- 271개 발굴 코드 및 미등록 코드 모두 호출 가능
+아래 표는 전용 도구가 부르는 코드입니다. 표에 없는 API는 `discover_apis`로 찾아 `query_assembly`로 부릅니다. 필수 인자는 API 기준이며, 전용 도구를 쓸 때는 도구가 알아서 채웁니다. `AGE`와 `ERACO`는 대수(예: `22`, `제22대`)입니다.
 
 ---
 
-## Full 프로필 추가 도구 (5개)
+## Lite 도구 (6개)
 
-Full 프로필은 Lite 6개 도구에 아래 5개 심층 도구를 추가로 제공합니다 (총 11개).
+### 1. assembly_member
 
-| # | 도구명 | 설명 | 사용 API 코드 |
-|---|--------|------|---------------|
-| 1 | get_bill_detail | 의안 상세 조회 | `BILLINFODETAIL`, `nzmimeepazxkubdpn` (보완 조회) |
-| 2 | get_bill_review | 의안 심사정보 | `BILLJUDGE` |
-| 3 | get_bill_history | 의안 접수/처리 이력 | `BILLRCP` |
-| 4 | get_committees | 위원회 목록 | `nxrvzonlafugpqjuh` |
-| 5 | search_petitions | 청원 검색 | `nvqbafvaajdiqhehi` |
-| 6 | get_legislation_notices | 입법예고 | `nknalejkafmvgzmpt` |
-| 7 | search_library | 국회도서관 자료 검색 | `nywrpgoaatcpoqbiy` |
-| 8 | get_budget_analysis | 예산정책처 분석 자료 | `OZN379001174FW17905` |
-| 9 | search_research_reports | 입법조사처 보고서 | `naaborihbkorknasp` |
+| API 코드 | API명 | 필수 인자 | 쓰는 경우 |
+|---|---|---|---|
+| `nwvrqwxyaytdsfvhu` | 국회의원 인적사항 | - | 의원 검색, 인적사항 (기본) |
+| `nzmimeepazxkubdpn` | 국회의원 발의법률안 | `AGE` | analyze=true: 발의법안 |
+| `ncocpgfiaoituanbr` | 의안별 표결현황 | `AGE` | analyze=true: 최근 표결 안건 목록 |
+| `nojepdqqaweusdfbi` | 국회의원 본회의 표결정보 | `BILL_ID`, `AGE` | analyze=true: 안건별 본인 표결 |
+| `nexgtxtmaamffofof` | 국회의원 의원이력 | - | analyze=true: 경력 |
+| `nyzrglyvagmrypezq` | 국회의원 위원회 경력 | - | analyze=true: 위원회 경력 |
+| `negnlnyvatsjwocar` | 국회의원 SNS정보 | - | analyze=true: SNS |
+| `nmfcjtvmajsbhhckf` | 국회의원 의정보고서 | - | analyze=true: 의정보고서 |
+| `npeslxqbanwkimebr` | 국회의원 영상회의록(발언영상) | `CT1`, `TAKING_DATE` | analyze=true: 발언영상 |
+| `NAMEMBERLEGIPTT` | 국회의원 청원현황 | `NAAS_CD` | analyze=true: 소개한 청원 |
+| `ALLNAMEMBER` | 국회의원 정보 통합 API | - | scope="history": 역대 의원 |
+| `nokivirranikoinnk` | 역대 국회 선거일, 의원정수, 임기정보 | - | scope="history" + age: 선거·정수·임기 |
+| `nubbgpxmawmzkclkc` | 역대 국회의장단 정보 | - | scope="history" + age: 의장단 |
+| `nedjqrnlavrvcycue` | 역대 정당별 국회의원 선거결과 | - | scope="history" + age: 정당별 선거결과 |
+| `ngdeoqgoablceakpp` | 역대 국회의원 재선 현황 | - | scope="history" + age: 재선 현황 |
+| `nmkjkjpwaxfhwdnjl` | 역대 여성 국회의원 현황 | - | scope="history" + age: 여성 의원 현황 |
+| `nepjpxkkabqiqpbvk` | 정당 및 교섭단체 의석수 현황 | - | mode="party_stats" |
+| `ENNAMEMBER` | (영문)국회의원 정보 | - | lang="en" |
+
+### 2. assembly_bill
+
+| API 코드 | API명 | 필수 인자 | 쓰는 경우 |
+|---|---|---|---|
+| `nzmimeepazxkubdpn` | 국회의원 발의법률안 | `AGE` | 검색 (기본), keywords 추적 |
+| `nwbqublzajtcqpdae` | 법률안 심사 및 처리(계류의안) | - | status="pending" |
+| `ndiwuqmpambgvnfsj` | 위원회 계류법률안 | `CURR_COMMITTEE` | status="pending" + committee |
+| `nzpltgfqabtcpsmai` | 법률안 심사 및 처리(처리의안) | `AGE` | status="processed" |
+| `nxjuyqnxadtotdrbw` | 법률안 심사 및 처리(최근 본회의처리 의안) | `AGE` | status="recent" |
+| `ENBCONFBILL` | (영문)최신 처리 의안 | - | status="recent" + lang="en" |
+| `nxtkyptyaolzcbfwl` | 법률안 심사 및 처리(위원회안, 대안) | - | bill_type="alternative" |
+| `ALLBILL` | 의안정보 통합 API | `BILL_NO` | bill_id (의안번호): 상세·심사경과 |
+| `BILLINFODETAIL` | 의안 상세정보 | `BILL_ID` | bill_id (의안ID): 상세·심사경과 |
+| `BILLINFOPPSR` | 의안 제안자정보 | `BILL_ID` | bill_id: 제안자 명단 |
+| `BILLJUDGE` | 의안 심사정보(예ㆍ결산 제외) | - | keywords + include_history: 심사이력 |
+| `BILLJUDGECONF` | 의안 위원회심사 회의정보 조회 | `BILL_ID` | keywords + include_history: 위원회 회의 |
+| `VCONFBILLCONFLIST` | 의안별 회의록 목록 | `BILL_ID` | keywords + include_history: 의안별 회의록 |
+| `BILLCNTMAIN` | 처리 의안통계(총괄) | `ERACO` | mode="stats": 총괄 |
+| `BILLCNTPRPSR` | 처리 의안통계(발의주체별 법률안) | `ERACO` | mode="stats": 발의주체별 |
+| `nzivskufaliivfhpb` | 역대 의안 통계 | - | mode="stats": 역대 통계 |
+| `BILLCNTCMIT` | 처리 의안통계(위원회별) | `ERACO` | stats_detail=true: 위원회별 |
+| `BILLCNTLAWDIV` | 처리 의안통계(의안종류별ㆍ위원회별) | `ERACO` | stats_detail=true: 의안종류별 |
+| `BILLCNTLAWCMIT` | 처리 의안통계(위원회별 법률안) | `ERACO` | stats_detail=true: 위원회별 법률안 |
+| `BILLCNTRSVT` | 계류의안 통계 | - | stats_detail=true: 계류의안 |
+
+제안이유와 주요내용 본문은 열린국회정보가 API로 제공하지 않습니다. 응답의 상세링크(의안정보시스템)에서 확인합니다.
+
+### 3. assembly_session
+
+일정:
+
+| API 코드 | API명 | 필수 인자 | 쓰는 경우 |
+|---|---|---|---|
+| `ALLSCHEDULE` | 국회일정 통합 API | - | type="schedule" |
+| `ENSCHEDULENOTICE` | (영문)국회일정 | - | type="schedule" + lang="en" |
+
+회의록 (`type="meeting"`, `meeting_type`으로 선택):
+
+| API 코드 | API명 | 필수 인자 | 쓰는 경우 |
+|---|---|---|---|
+| `nzbyfwhwaoanttzje` | 본회의 회의록 | `DAE_NUM`, `CONF_DATE` | 본회의 |
+| `ncwgseseafwbuheph` | 위원회 회의록 | `DAE_NUM`, `CONF_DATE` | 위원회 (기본) |
+| `VCONFSUBCCONFLIST` | 소위원회 회의록 | - | 소위원회 |
+| `VCONFAPIGCONFLIST` | 국정감사 회의록 | `ERACO` | 국정감사 |
+| `AUDITREPORTRESULT` | 국정감사 결과보고서 | - | 국정감사: 결과보고서 |
+| `VCONFCFRMCONFLIST` | 인사청문회 회의록 | `ERACO` | 인사청문회 (회의록) |
+| `nrvsawtaauyihadij` | 인사청문회 | - | 인사청문 (후보자·처리현황) |
+| `VCONFPHCONFLIST` | 공청회 회의록 | `ERACO` | 공청회 |
+| `VCONFBUDGETCONFLIST` | 예결산특별위원회 회의록 | `ERACO` | 예결위 |
+| `VCONFSPCCONFLIST` | 특별위원회 회의록 | `ERACO` | 특별위 |
+| `VCONFPIPCONFLIST` | 국정조사 회의록 | `ERACO` | 국정조사 |
+| `INVESTREPORTRESULT` | 국정조사 결과보고서 | - | 국정조사: 결과보고서 |
+| `VCONFSNACONFLIST` | 대통령시정연설 포함 회의록 | `ERACO` | 시정연설 |
+| `nyioaasianxlkcqxs` | 지역현안 입법지원 토론회 개최 내역 | - | 토론회 |
+| `VCONFDETAIL` | 회의록별 상세정보 | `CONF_ID` | conf_id: 회의 상세 |
+| `VCONFBILLLIST` | 회의별 의안목록 | - | conf_id: 의안 목록 |
+| `VCONFBLLLIST` | 회의별 안건목록 | `CONF_ID` | conf_id: 안건 목록 |
+| `VCONFATTAPPENDIXLIST` | 회의록별 부록 정보 | `CONF_ID` | conf_id: 부록 |
+| `VCONFATTEXPLANLIST` | 제안설명서 목록 | - | include_explanations=true: 제안설명서 |
+
+표결 (`type="vote"`):
+
+| API 코드 | API명 | 필수 인자 | 쓰는 경우 |
+|---|---|---|---|
+| `ncocpgfiaoituanbr` | 의안별 표결현황 | `AGE` | 의안별 표결현황 목록 (기본), bill_id의 찬반 집계 |
+| `nojepdqqaweusdfbi` | 국회의원 본회의 표결정보 | `BILL_ID`, `AGE` | bill_id: 의원별 찬성·반대·기권·불참 |
+| `nwbpacrgavhjryiph` | 본회의 처리안건_법률안 | `AGE` | vote_type="법률안" |
+| `nzgjnvnraowulzqwl` | 본회의 처리안건_예산안 | `AGE` | vote_type="예산안" |
+| `nkalemivaqmoibxro` | 본회의 처리안건_결산 | `AGE` | vote_type="결산" |
+| `nbslryaradshbpbpm` | 본회의 처리안건_기타 | `AGE` | vote_type="기타" |
+
+본회의 처리안건 4종은 안건의 처리 결과 목록이고, 의원별 표결은 들어 있지 않습니다.
+
+### 4. assembly_org
+
+| API 코드 | API명 | 필수 인자 | 쓰는 경우 |
+|---|---|---|---|
+| `nxrvzonlafugpqjuh` | 위원회 현황 정보 | - | type="committee" |
+| `nktulghcadyhmiqxi` | 위원회 위원 명단 | - | committee_name + include_members=true: 위원 명단 |
+| `ENCMITINFO` | (영문)위원회 정보 | - | type="committee" + lang="en" |
+| `nvqbafvaajdiqhehi` | 청원 계류현황 | - | type="petition" (계류, 기본) |
+| `ncryefyuaflxnqbqo` | 청원 처리현황 | `AGE` | petition_status="processed" |
+| `PTTRCP` | 청원 접수목록 | `ERACO` | petition_status="all" |
+| `PTTINFODETAIL` | 청원 상세정보 | `PTT_ID` | petition_id: 상세 |
+| `PTTINFOPPSR` | 청원 소개의원 정보 | `PTT_ID` | petition_id: 소개의원 |
+| `nknalejkafmvgzmpt` | 진행중 입법예고 | - | type="legislation_notice" (진행 중) |
+| `ninnagrlaelvtzfnt` | 보도자료 | - | type="press" |
+| `ENPRESS` | (영문)국회 소식 및 보도자료 | - | type="press" + lang="en" |
+
+국민참여입법센터 (`type="lawmaking"`, `LAWMKING_OC` 필요):
+
+| 경로 | 자료 | 쓰는 경우 |
+|---|---|---|
+| `govLmSts` | 입법현황 | category="legislation" (기본). `keyword`는 법령명 |
+| `lmPln` | 입법계획 | category="legislation" + `lm_pln_yy`, `srch_txt`, `search_knd` 중 하나 |
+| `ogLmPp` | 입법예고 | category="legislation" + `diff` ("0" 진행 중, "1" 종료) |
+| `ptcpAdmPp` | 행정예고 | category="admin" |
+| `lsItptEmp` | 법령해석례 | category="interpretation" |
+| `loLsExample` | 의견제시사례 | category="opinion" |
+
+### 5. discover_apis
+
+API를 호출하지 않고 내장 카탈로그에서 찾습니다. 카탈로그는 `OPENSRVAPI`(OPEN API 전체 현황, 281건)와 API별 명세로 만듭니다.
+
+### 6. query_assembly
+
+`api_code`로 받은 API를 그대로 부릅니다. 카탈로그에서 필수 인자를 먼저 확인하므로, 빠진 인자가 있으면 호출하지 않고 `MISSING_PARAMETER`와 인자 목록을 돌려줍니다.
 
 ---
 
-## 국민참여입법센터 API (lawmaking.go.kr)
+## Full 전용 도구 (5개)
 
-> v0.6.0에서 추가 — `.env`에 `LAWMKING_OC` 설정 필요
+### 7. bill_detail
 
-| API 코드 | API명 | 용도 | 비고 |
-|----------|-------|------|------|
-| `govLmSts` | 입법현황 | type=lawmaking, category=legislation | OC 필요 |
-| `lmPln` | 입법계획 | type=lawmaking, category=legislation | OC 필요 |
-| `ogLmPp` | 입법예고 | type=lawmaking, category=legislation, diff=0 | OC 필요 |
-| `ptcpAdmPp` | 행정예고 | type=lawmaking, category=admin | OC 필요 |
-| `lsItptEmp` | 법령해석례 | type=lawmaking, category=interpretation | OC 필요 |
-| `loLsExample` | 의견제시사례 | type=lawmaking, category=opinion | OC 필요 |
+| API 코드 | API명 | 필수 인자 | 쓰는 경우 |
+|---|---|---|---|
+| `ALLBILL` | 의안정보 통합 API | `BILL_NO` | detail, lifecycle (의안번호) |
+| `BILLINFODETAIL` | 의안 상세정보 | `BILL_ID` | detail, lifecycle (의안ID) |
+| `BILLINFOPPSR` | 의안 제안자정보 | `BILL_ID` | proposers |
+| `BILLJUDGECONF` | 의안 위원회심사 회의정보 조회 | `BILL_ID` | meetings: 소관위 |
+| `BILLLWJUDGECONF` | 의안 법사위 회의정보 조회 | `BILL_ID` | meetings: 법사위 |
+| `VCONFBILLCONFLIST` | 의안별 회의록 목록 | `BILL_ID` | minutes |
+| `ncocpgfiaoituanbr` | 의안별 표결현황 | `AGE` | vote |
+| `BUDGETJUDGE` | 예결산 심사정보 | - | budget: 심사 |
+| `BUDGETADJUDGE` | 예결산 예비심사 정보 조회 | `BILL_ID` | budget: 예비심사 |
 
+### 8. committee_detail
+
+| API 코드 | API명 | 필수 인자 | 쓰는 경우 |
+|---|---|---|---|
+| `nxrvzonlafugpqjuh` | 위원회 현황 정보 | - | 위원회 현황 |
+| `nktulghcadyhmiqxi` | 위원회 위원 명단 | - | 위원 명단 |
+| `CLAWSTATE` | 위원회별 개정대상 법률 현황 | - | 개정대상 법률 |
+| `nbiwfpqbaipwgkhfr` | 위원회 자료실 | - | include_resources=true: 자료실 |
+
+위원 명단이 필요하면 `assembly_org(committee_name="…", include_members=true)`를 쓰세요.
+
+### 9. petition_detail
+
+| API 코드 | API명 | 필수 인자 | 쓰는 경우 |
+|---|---|---|---|
+| `nvqbafvaajdiqhehi` | 청원 계류현황 | - | status="pending" (기본) |
+| `ncryefyuaflxnqbqo` | 청원 처리현황 | `AGE` | status="processed" |
+| `PTTRCP` | 청원 접수목록 | `ERACO` | status="all" |
+| `PTTINFODETAIL` | 청원 상세정보 | `PTT_ID` | petition_id: 상세 |
+| `PTTINFOPPSR` | 청원 소개의원 정보 | `PTT_ID` | petition_id: 소개의원 |
+| `PTTCNTMAIN` | 청원 통계 | `ERACO` | mode="stats" |
+
+### 10. research_data
+
+| API 코드 | API명 | 필수 인자 | 쓰는 경우 |
+|---|---|---|---|
+| `ALLNANETPBLM` | 국회도서관 제공 자료 통합 API | - | source="library" (국회도서관) |
+| `ALLNARSPBLM` | 국회입법조사처 제공 자료 통합 API | - | source="research" (국회입법조사처) |
+| `ALLNABOPBLM` | 국회예산정책처 제공 자료 통합 API | - | source="budget" (국회예산정책처) |
+| `ALLNASPBLM` | 국회발간물 통합 API | - | source="publications" (국회 발간물) |
+| `ALLNAFIPBLM` | 국회미래연구원 제공 자료 통합 API | - | source="future" (국회미래연구원) |
+
+`source`를 생략하면 다섯 곳을 모두 검색합니다.
+
+### 11. get_nabo
+
+열린국회정보가 아니라 국회예산정책처(nabo.go.kr) API를 씁니다. `type`은 `report`(보고서), `periodical`(정기간행물), `recruitments`(채용정보)입니다.
 
 ---
 
-## 검증 완료 API 코드 총정리 (271개 발굴)
+## 직접 부를 때 자주 헷갈리는 코드
 
-모든 코드는 실제 API 호출로 정상 작동을 확인했습니다.
+| 코드 | 실제 API | 주의 |
+|---|---|---|
+| `nwbpacrgavhjryiph` | 본회의 처리안건_법률안 | 의원별 표결정보가 아닙니다 |
+| `ncocpgfiaoituanbr` | 의안별 표결현황 | 찬반 집계입니다. 의원 이름은 없습니다 |
+| `nojepdqqaweusdfbi` | 국회의원 본회의 표결정보 | `AGE`와 `BILL_ID`가 모두 필요합니다 |
+| `nohgwtzsamojdozky` | 종료된 입법예고 | 전용 도구가 없어 `query_assembly`로 부릅니다 |
 
-### 국회의원 (2개)
-
-| # | API 코드 | API명 | 데이터 수 | AGE |
-|---|----------|-------|----------|-----|
-| 1 | `nwvrqwxyaytdsfvhu` | 국회의원 인적사항 | 295건 | 불필요 |
-| 2 | `ALLNAMEMBER` | 국회의원 정보 통합 | 3,286건 | 불필요 |
-
-### 의안/법률안 (12개)
-
-| # | API 코드 | API명 | 데이터 수 | AGE |
-|---|----------|-------|----------|-----|
-| 3 | `nzmimeepazxkubdpn` | 의원 발의법률안 | - | 필요 |
-| 4 | `TVBPMBILL11` | 의안 통합검색 | 17,626건 | 필요 |
-| 5 | `BILLRCP` | 의안 접수목록 | 118,682건 | 불필요 |
-| 6 | `BILLJUDGE` | 의안 심사정보 | 35,329건 | 불필요 |
-| 7 | `BILLINFODETAIL` | 의안 상세정보 | BILL_ID 필요 | 불필요 |
-| 8 | `nwbqublzajtcqpdae` | 계류의안 | 13,006건 | 불필요 |
-| 9 | `nzpltgfqabtcpsmai` | 처리의안 | 4,620건 | 필요 |
-| 10 | `nayjnliqaexiioauy` | 본회의부의안건 | 139건 | 불필요 |
-| 11 | `BILLCNTMAIN` | 처리 의안통계 총괄 | - | - |
-| 12 | `BILLCNTCMIT` | 처리 의안통계 위원회별 | - | - |
-| 13 | `BILLCNTLAWCMIT` | 처리 의안통계 위원회별 법률안 | - | - |
-| 14 | `nxjuyqnxadtotdrbw` | 최근 본회의 부의안건 | - | - |
-
-### 표결 (2개)
-
-| # | API 코드 | API명 | 데이터 수 | AGE |
-|---|----------|-------|----------|-----|
-| 15 | `ncocpgfiaoituanbr` | 의안별 표결현황 | 1,352건 | 필요 |
-| 16 | `nwbpacrgavhjryiph` | 본회의 표결정보 | 1,315건 | 필요 |
-
-### 일정 (3개)
-
-| # | API 코드 | API명 | 데이터 수 | AGE |
-|---|----------|-------|----------|-----|
-| 17 | `ALLSCHEDULE` | 국회일정 통합 | 90,201건 | 불필요 |
-| 18 | `nekcaiymatialqlxr` | 본회의 일정 | - | UNIT_CD 필요 |
-| 19 | `nrsldhjpaemrmolla` | 위원회별 일정 | - | UNIT_CD 필요 |
-
-### 회의록 (5개)
-
-| # | API 코드 | API명 | 데이터 수 | 필수 파라미터 |
-|---|----------|-------|----------|-------------|
-| 20 | `nzbyfwhwaoanttzje` | 본회의 회의록 | - | DAE_NUM + CONF_DATE |
-| 21 | `ncwgseseafwbuheph` | 위원회 회의록 | - | DAE_NUM + CONF_DATE |
-| 22 | `VCONFAPIGCONFLIST` | 국정감사 회의록 | - | ERACO |
-| 23 | `VCONFCFRMCONFLIST` | 인사청문회 회의록 | - | ERACO |
-| 24 | `VCONFPHCONFLIST` | 공청회 회의록 | - | ERACO |
-
-### 위원회 (2개)
-
-| # | API 코드 | API명 | 데이터 수 | AGE |
-|---|----------|-------|----------|-----|
-| 25 | `nxrvzonlafugpqjuh` | 위원회 현황 정보 | 356건 | 불필요 |
-| 26 | `nktulghcadyhmiqxi` | 위원회 위원 명단 | 524건 | 불필요 |
-
-### 청원 (3개)
-
-| # | API 코드 | API명 | 데이터 수 | 필수 파라미터 |
-|---|----------|-------|----------|-------------|
-| 27 | `nvqbafvaajdiqhehi` | 청원 계류현황 | 276건 | AGE 불필요 |
-| 28 | `PTTRCP` | 청원 접수목록 | - | ERACO 필요 |
-| 29 | `PTTINFODETAIL` | 청원 상세정보 | - | PTT_ID 필요 |
-
-### 입법예고 (2개)
-
-| # | API 코드 | API명 | 데이터 수 | AGE |
-|---|----------|-------|----------|-----|
-| 30 | `nknalejkafmvgzmpt` | 진행중 입법예고 | 265건 | 불필요 |
-| 31 | `nohgwtzsamojdozky` | 종료된 입법예고 | 16,565건 | 필요 |
-
-### 입법조사처 (1개)
-
-| # | API 코드 | API명 | 데이터 수 | AGE |
-|---|----------|-------|----------|-----|
-| 32 | `naaborihbkorknasp` | 입법조사처 보고서 | - | - |
-
-### 메타/기타 (4개)
-
-| # | API 코드 | API명 | 데이터 수 | AGE |
-|---|----------|-------|----------|-----|
-| 33 | `OPENSRVAPI` | OPEN API 전체 현황 | 276건 | 불필요 |
-| 34 | `BILLSESSPROD` | 회기정보 | - | - |
-| 35 | `nywrpgoaatcpoqbiy` | 국회도서관 자료검색 | - | - |
-| 36 | `OZN379001174FW17905` | 예산정책처 분석자료 | - | - |
+`OZN379001174FW17905`처럼 생긴 값은 API 코드가 아니라 포털의 목록 번호(INF_ID)입니다. `query_assembly`는 INF_ID를 받으면 카탈로그에서 실제 코드를 찾아 부릅니다.

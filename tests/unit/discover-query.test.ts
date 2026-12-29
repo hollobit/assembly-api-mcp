@@ -1,9 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { allCatalogEntries } from "../../src/api/catalog.js";
 import { type AppConfig } from "../../src/config.js";
 import { registerDiscoverTools } from "../../src/tools/discover.js";
 import { registerQueryTools } from "../../src/tools/query.js";
-import * as toolsIndex from "../../src/tools/index.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -16,6 +16,7 @@ function createTestConfig(): AppConfig {
       dataGoKrServiceKey: undefined,
       nanetApiKey: undefined,
       naboApiKey: undefined,
+      lawmakingOc: undefined,
     },
     server: { transport: "stdio" as const, port: 3000, logLevel: "info" as const },
     cache: { enabled: false, ttlStatic: 86400, ttlDynamic: 3600 },
@@ -64,194 +65,127 @@ function mockFetchNetworkError(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Mock data
+// Tests — discover_apis (내장 카탈로그 검색, 네트워크 호출 없음)
 // ---------------------------------------------------------------------------
 
-const mockCatalogRows: readonly Record<string, unknown>[] = [
-  { INF_ID: "1", INF_NM: "국회의원 정보", CATE_NM: "국회의원", ORG_NM: "국회", INF_EXP: "의원 인적사항" },
-  { INF_ID: "2", INF_NM: "의안 목록", CATE_NM: "의정활동별 공개", ORG_NM: "국회", INF_EXP: "의안 검색" },
-  { INF_ID: "3", INF_NM: "예산 분석", CATE_NM: "보고서", ORG_NM: "예산정책처", INF_EXP: "예산 보고서" },
-];
+interface DiscoverItem {
+  readonly api_code: string;
+  readonly name: string;
+  readonly category: string;
+  readonly required: readonly string[];
+}
 
-// ---------------------------------------------------------------------------
-// Tests — discover_apis
-// ---------------------------------------------------------------------------
+interface DiscoverPayload {
+  readonly total: number;
+  readonly matched: number;
+  readonly returned: number;
+  readonly items: readonly DiscoverItem[];
+  readonly hint?: string;
+}
 
 describe("discover_apis", () => {
-  let server: McpServer;
-  const config = createTestConfig();
+  let fetchSpy: MockInstance<typeof fetch>;
 
   beforeEach(() => {
     vi.restoreAllMocks();
-    server = createServer();
+    fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network disabled"));
   });
 
   afterEach(() => {
+    // 카탈로그 검색은 어떤 경우에도 네트워크를 쓰지 않는다
+    expect(fetchSpy).not.toHaveBeenCalled();
     vi.restoreAllMocks();
   });
 
-  it("필터 없이 호출하면 모든 결과를 반환한다", async () => {
-    mockFetchSuccess(buildAssemblyResponse("OPENSRVAPI", mockCatalogRows, 276));
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler({}, {} as never);
-    const content = (result as { content: Array<{ text: string }> }).content;
-
-    expect(content).toHaveLength(1);
-    const parsed = JSON.parse(content[0].text);
-    expect(parsed.matched).toBe(3);
-    expect(content[0].text).toContain("국회의원 정보");
-    expect(content[0].text).toContain("의안 목록");
-    expect(content[0].text).toContain("예산 분석");
-  });
-
-  it("keyword 필터로 INF_NM 매칭 결과만 반환한다", async () => {
-    mockFetchSuccess(buildAssemblyResponse("OPENSRVAPI", mockCatalogRows, 276));
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler({ keyword: "의원" }, {} as never);
-    const content = (result as { content: Array<{ text: string }> }).content;
-
-    expect(content[0].text).toContain("국회의원 정보");
-    expect(content[0].text).not.toContain("예산 분석");
-  });
-
-  it("keyword 필터로 INF_EXP 매칭 결과도 반환한다", async () => {
-    mockFetchSuccess(buildAssemblyResponse("OPENSRVAPI", mockCatalogRows, 276));
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler({ keyword: "보고서" }, {} as never);
-    const content = (result as { content: Array<{ text: string }> }).content;
-
-    expect(content[0].text).toContain("예산 분석");
-    expect(content[0].text).not.toContain("국회의원 정보");
-  });
-
-  it("category 필터로 CATE_NM 매칭 결과만 반환한다", async () => {
-    mockFetchSuccess(buildAssemblyResponse("OPENSRVAPI", mockCatalogRows, 276));
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler({ category: "보고서" }, {} as never);
-    const content = (result as { content: Array<{ text: string }> }).content;
-
-    expect(content[0].text).toContain("예산 분석");
-    expect(content[0].text).not.toContain("국회의원 정보");
-    expect(content[0].text).not.toContain("의안 목록");
-  });
-
-  it("keyword + category 조합 필터를 적용한다", async () => {
-    mockFetchSuccess(buildAssemblyResponse("OPENSRVAPI", mockCatalogRows, 276));
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler(
-      { keyword: "의안", category: "의정활동" },
-      {} as never,
-    );
-    const content = (result as { content: Array<{ text: string }> }).content;
-
-    expect(content[0].text).toContain("의안 목록");
-    expect(content[0].text).not.toContain("국회의원 정보");
-    expect(content[0].text).not.toContain("예산 분석");
-  });
-
-  it("keyword + category 조합 시 양쪽 모두 불일치하면 빈 결과를 반환한다", async () => {
-    mockFetchSuccess(buildAssemblyResponse("OPENSRVAPI", mockCatalogRows, 276));
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler(
-      { keyword: "의원", category: "보고서" },
-      {} as never,
-    );
-    const content = (result as { content: Array<{ text: string }> }).content;
-
-    // "의원" matches "국회의원 정보" but its category is "국회의원", not "보고서"
-    const parsed = JSON.parse(content[0].text);
-    expect(parsed.matched).toBe(0);
-  });
-
-  it("page_size로 결과 수를 제한한다", async () => {
-    mockFetchSuccess(buildAssemblyResponse("OPENSRVAPI", mockCatalogRows, 276));
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler({ page_size: 2 }, {} as never);
-    const content = (result as { content: Array<{ text: string }> }).content;
-
-    const parsed = JSON.parse(content[0].text);
-    expect(parsed.returned).toBe(2);
-    // Should have the first 2 items, not the 3rd
-    expect(content[0].text).toContain("국회의원 정보");
-    expect(content[0].text).toContain("의안 목록");
-    expect(content[0].text).not.toContain("예산 분석");
-  });
-
-  it("네트워크 오류 시 isError: true를 반환한다", async () => {
-    mockFetchNetworkError();
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler({}, {} as never);
+  async function discover(params: Record<string, unknown>): Promise<DiscoverPayload> {
+    const server = createServer();
+    registerDiscoverTools(server, createTestConfig());
+    const result = await getRegisteredTools(server).discover_apis.handler(params, {} as never);
     const response = result as { content: Array<{ text: string }>; isError?: boolean };
+    expect(response.isError).toBeUndefined();
+    expect(response.content).toHaveLength(1);
+    return JSON.parse(response.content[0].text) as DiscoverPayload;
+  }
 
-    expect(response.isError).toBe(true);
-    expect(response.content[0].text).toContain("오류");
+  const callable = allCatalogEntries().filter((e) => e.code !== null);
+
+  it("필터 없이 호출하면 호출 가능한 API를 기본 20건 반환한다", async () => {
+    const parsed = await discover({});
+    expect(parsed.total).toBe(allCatalogEntries().length);
+    expect(parsed.matched).toBe(callable.length);
+    expect(parsed.returned).toBe(20);
+    expect(parsed.items).toHaveLength(20);
+    expect(parsed.items.every((i) => Boolean(i.api_code))).toBe(true);
   });
 
-  it("비-Error 예외도 올바르게 처리한다", async () => {
-    vi.spyOn(globalThis, "fetch").mockRejectedValue("string error");
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler({}, {} as never);
-    const response = result as { content: Array<{ text: string }>; isError?: boolean };
-
-    expect(response.isError).toBe(true);
-    expect(response.content[0].text).toContain("오류");
-    expect(response.content[0].text).toContain("string error");
-  });
-
-  it("결과에 INF_ID, INF_NM, CATE_NM, ORG_NM, INF_EXP 필드가 포함된다", async () => {
-    mockFetchSuccess(buildAssemblyResponse("OPENSRVAPI", mockCatalogRows, 276));
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler({ page_size: 1 }, {} as never);
-    const content = (result as { content: Array<{ text: string }> }).content;
-    const parsed = JSON.parse(content[0].text);
-
+  it("keyword로 이름이 일치하는 API와 필수 인자를 반환한다", async () => {
+    const parsed = await discover({ keyword: "청원 통계" });
+    expect(parsed.matched).toBe(1);
     expect(parsed.items[0]).toEqual({
-      INF_ID: "1",
-      INF_NM: "국회의원 정보",
-      CATE_NM: "국회의원",
-      ORG_NM: "국회",
-      INF_EXP: "의원 인적사항",
+      api_code: "PTTCNTMAIN",
+      name: "청원 통계",
+      category: "주제별 공개>국민참여>국회 민원",
+      required: ["ERACO"],
+      optional: [],
+      description: "청원 통계의 정보를 제공합니다.",
     });
   });
 
-  it("keyword 필터는 대소문자를 구분하지 않는다", async () => {
-    const rows = [
-      { INF_ID: "10", INF_NM: "ABC Data", CATE_NM: "test", ORG_NM: "국회", INF_EXP: "abc info" },
-    ];
-    mockFetchSuccess(buildAssemblyResponse("OPENSRVAPI", rows, 1));
-
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    const result = await tools.discover_apis.handler({ keyword: "abc" }, {} as never);
-    const content = (result as { content: Array<{ text: string }> }).content;
-
-    expect(content[0].text).toContain("ABC Data");
+  it("keyword는 설명에서도 찾는다", async () => {
+    const parsed = await discover({ keyword: "기권" });
+    expect(parsed.items.map((i) => i.api_code)).toContain("nojepdqqaweusdfbi");
+    expect(parsed.items.find((i) => i.api_code === "nojepdqqaweusdfbi")?.name).not.toContain("기권");
   });
 
-  it("도구 등록이 정상적으로 수행된다", () => {
-    registerDiscoverTools(server, config);
-    const tools = getRegisteredTools(server);
-    expect(tools).toHaveProperty("discover_apis");
+  it("keyword는 대소문자를 구분하지 않는다", async () => {
+    const parsed = await discover({ keyword: "pttcntmain" });
+    expect(parsed.items.map((i) => i.api_code)).toEqual(["PTTCNTMAIN"]);
+  });
+
+  it("category 필터는 분류가 일치하는 API만 반환한다", async () => {
+    const parsed = await discover({ category: "국회 민원", page_size: 100 });
+    expect(parsed.matched).toBeGreaterThan(0);
+    expect(parsed.items.every((i) => i.category.includes("국회 민원"))).toBe(true);
+  });
+
+  it("keyword + category 조합은 둘 다 만족해야 한다", async () => {
+    const both = await discover({ keyword: "청원", category: "국회 민원" });
+    expect(both.items.map((i) => i.api_code)).toContain("PTTRCP");
+    expect(both.items.map((i) => i.api_code)).not.toContain("NAMEMBERLEGIPTT");
+  });
+
+  it("일치하는 API가 없으면 0건과 안내를 반환한다", async () => {
+    const parsed = await discover({ keyword: "청원", category: "예산정책처" });
+    expect(parsed).toMatchObject({ matched: 0, returned: 0, items: [] });
+    expect(parsed.hint).toContain("일치하는 API가 없습니다");
+  });
+
+  it.each([
+    [2, 2],
+    [0, 1],
+    [1000, 100],
+  ])("page_size %i이면 %i건을 반환한다", async (pageSize, expected) => {
+    const parsed = await discover({ page_size: pageSize });
+    expect(parsed.returned).toBe(expected);
+    expect(parsed.items.map((i) => i.api_code)).toEqual(callable.slice(0, expected).map((e) => e.code));
+  });
+
+  it("api_code를 지정하면 인자 설명·예시와 출력 필드를 반환한다", async () => {
+    const parsed = await discover({ api_code: "pttcntmain" });
+    expect(parsed).toMatchObject({
+      total: 1,
+      items: [{
+        api_code: "PTTCNTMAIN",
+        params: [{ name: "ERACO", required: true, description: "대수", example: "ERACO='제21대'" }],
+        fields: { CMIT_NM: "위원회명", RCP_CNT: "접수 건수" },
+      }],
+    });
+  });
+
+  it("없는 api_code는 0건과 안내를 반환한다", async () => {
+    const parsed = await discover({ api_code: "NO_SUCH_API" });
+    expect(parsed).toMatchObject({ total: 0, items: [] });
+    expect(parsed.hint).toContain("NO_SUCH_API");
   });
 });
 
@@ -372,13 +306,13 @@ describe("query_assembly", () => {
     expect(response.content[0].text).toContain("오류");
   });
 
-  it("API 오류 메시지에 '오류'가 포함되면 도움말 텍스트를 추가한다", async () => {
+  it("인증키 오류는 AUTH_ERROR 상태로 반환한다", async () => {
     const errorBody = JSON.stringify({
       BADCODE: [
         {
           head: [
             { list_total_count: 0 },
-            { RESULT: { CODE: "INFO-200", MESSAGE: "인증키 오류" } },
+            { RESULT: { CODE: "ERROR-290", MESSAGE: "인증키 오류" } },
           ],
         },
         { row: [] },
@@ -397,10 +331,11 @@ describe("query_assembly", () => {
     expect(response.isError).toBe(true);
     const parsed = JSON.parse(response.content[0].text);
     expect(parsed.error).toContain("오류");
-    expect(parsed.code).toBeDefined();
+    expect(parsed.status).toBe("AUTH_ERROR");
+    expect(parsed.hint).toContain("인증키를 확인하세요");
   });
 
-  it("네트워크 오류 메시지에도 '오류' 키워드로 JSON error를 반환한다", async () => {
+  it("timeout 오류는 REQUEST_TIMEOUT 상태로 반환한다", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("timeout"));
 
     registerQueryTools(server, config);
@@ -414,7 +349,7 @@ describe("query_assembly", () => {
     expect(response.isError).toBe(true);
     const parsed = JSON.parse(response.content[0].text);
     expect(parsed.error).toContain("오류");
-    expect(parsed.code).toBe("TIMEOUT");
+    expect(parsed.status).toBe("REQUEST_TIMEOUT");
   });
 
   it("비-Error 예외도 올바르게 처리한다", async () => {
@@ -432,45 +367,55 @@ describe("query_assembly", () => {
     expect(response.content[0].text).toContain("raw string");
   });
 
+  it("필수 인자가 빠지면 API를 호출하지 않고 MISSING_PARAMETER를 반환한다", async () => {
+    mockFetchSuccess("{}");
+    registerQueryTools(server, config);
+    const result = await getRegisteredTools(server).query_assembly.handler(
+      { api_code: "nojepdqqaweusdfbi", params: { AGE: 22, BILL_ID: "" } },
+      {} as never,
+    );
+    const response = result as { content: Array<{ text: string }>; isError?: boolean };
+
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(response.isError).toBe(true);
+    expect(JSON.parse(response.content[0].text)).toMatchObject({
+      status: "MISSING_PARAMETER",
+      api: "nojepdqqaweusdfbi",
+      error: "필수 인자가 빠졌습니다: BILL_ID",
+      required: [{ name: "BILL_ID", description: "의안ID" }],
+    });
+  });
+
+  it("INF_ID를 넘기면 실제 호출 코드로 바꿔 호출한다", async () => {
+    mockFetchSuccess(buildAssemblyResponse("ALLSCHEDULE", [{ SCH_DT: "2026-04-01" }], 1));
+    registerQueryTools(server, config);
+    const result = await getRegisteredTools(server).query_assembly.handler(
+      { api_code: "OOWY4R001216HX11437" },
+      {} as never,
+    );
+    const parsed = JSON.parse((result as { content: Array<{ text: string }> }).content[0].text);
+
+    expect(String(vi.mocked(globalThis.fetch).mock.calls[0]?.[0])).toContain("/ALLSCHEDULE?");
+    expect(parsed).toMatchObject({ api: "ALLSCHEDULE", name: "국회일정 통합 API", total: 1 });
+  });
+
+  it("카탈로그에 없는 코드는 그대로 호출하고 업스트림 오류를 UNKNOWN_API로 돌려준다", async () => {
+    mockFetchSuccess(JSON.stringify({ RESULT: { CODE: "ERROR-310", MESSAGE: "없는 서비스" } }));
+    registerQueryTools(server, config);
+    const result = await getRegisteredTools(server).query_assembly.handler(
+      { api_code: "NO_SUCH_API" },
+      {} as never,
+    );
+    const response = result as { content: Array<{ text: string }>; isError?: boolean };
+
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(1);
+    expect(response.isError).toBe(true);
+    expect(JSON.parse(response.content[0].text).status).toBe("UNKNOWN_API");
+  });
+
   it("도구 등록이 정상적으로 수행된다", () => {
     registerQueryTools(server, config);
     const tools = getRegisteredTools(server);
     expect(tools).toHaveProperty("query_assembly");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Tests — tools/index.ts exports
-// ---------------------------------------------------------------------------
-
-describe("tools/index.ts exports", () => {
-  const expectedExports = [
-    "registerMemberTools",
-    "registerBillTools",
-    "registerScheduleTools",
-    "registerMeetingTools",
-    "registerCommitteeTools",
-    "registerVoteTools",
-    "registerPetitionTools",
-    "registerLegislationTools",
-    "registerLibraryTools",
-    "registerBudgetTools",
-    "registerResearchTools",
-    "registerSpeechTools",
-    "registerBillExtraTools",
-    "registerDiscoverTools",
-    "registerQueryTools",
-  ];
-
-  it.each(expectedExports)("%s가 export되어 있다", (name) => {
-    expect(toolsIndex).toHaveProperty(name);
-    expect(typeof (toolsIndex as Record<string, unknown>)[name]).toBe("function");
-  });
-
-  it("총 15개의 register 함수가 export된다", () => {
-    const registerFns = Object.keys(toolsIndex).filter((k) =>
-      k.startsWith("register"),
-    );
-    expect(registerFns).toHaveLength(15);
   });
 });

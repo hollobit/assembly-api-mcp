@@ -18,6 +18,7 @@ import { mcpLogger } from "./mcp-logger.js";
 
 // XML parsing with fast-xml-parser
 import { XMLParser } from "fast-xml-parser";
+import { USER_AGENT } from "../version.js";
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -163,7 +164,7 @@ export function createLawmakingClient(config: AppConfig) {
     try {
       response = await fetch(url, {
         headers: {
-          "User-Agent": "assembly-api-mcp/0.7.0",
+          "User-Agent": USER_AGENT,
         },
       });
     } catch (err: unknown) {

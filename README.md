@@ -1,146 +1,188 @@
 # assembly-api-mcp
 
-대한민국 국회 관련 Open API를 [Model Context Protocol (MCP)](https://modelcontextprotocol.io) 서버로 제공합니다.
-
-Claude, Gemini, ChatGPT 등 AI 도구에서 국회의원, 의안, 일정, 회의록, 위원회, 표결, 청원 등 국회 관련 데이터에 실시간으로 접근할 수 있습니다.
+**국회의원·법안·표결·일정·회의록·청원을 AI에게 한국어로 물어보세요.** 대한민국 국회의 공식 공개 데이터(열린국회정보 Open API 281개)를 [MCP](https://modelcontextprotocol.io) 서버로 제공합니다.
 
 ***국가 AI 전환(AX)은 AI 챗봇쓴다고 되지 않죠. 국민들의 일상이 AI로 편리해져야 그것이 진정한 네이티브 AI 시대겠죠***
 
+```
+"이번 주 국회 일정 알려줘"
+"인공지능 관련 법안 어디까지 진행됐어?"
+"기업구조조정 촉진법 개정안 본회의에서 누가 반대했어?"
+"우리 지역구 의원이 최근 발의한 법안은?"
+```
+
+## 바로 쓰기
+
+**인증키 없이 바로 시작할 수 있습니다.** 키가 없으면 체험 모드(호출당 5건)로 동작하고, [무료 인증키](#인증키-무료-선택)를 넣으면 전체 자료를 조회합니다.
+
+| 쓰는 곳 | 방법 | 설치 |
+|---|---|---|
+| **Claude Code** | 플러그인 | `/plugin marketplace add hollobit/assembly-api-mcp` → `/plugin install assembly-api@assembly-api-marketplace` |
+| **Claude Desktop · Cursor · VS Code · Windsurf · Gemini CLI · Codex** | 자동 설치 (Node.js 18+) | `npx -y assembly-api-mcp setup` |
+| **claude.ai (웹·모바일)** | 커넥터 추가 | 설정 → 커넥터 → 커스텀 커넥터 추가 → `https://assembly-api-mcp.fly.dev/mcp` |
+| **Cursor** | 원클릭 | [![Cursor에 설치](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=assembly-api&config=eyJ1cmwiOiJodHRwczovL2Fzc2VtYmx5LWFwaS1tY3AuZmx5LmRldi9tY3AifQ%3D%3D) |
+| **VS Code** | 원클릭 | [![VS Code에 설치](https://img.shields.io/badge/VS_Code-MCP_서버_설치-0098FF?logo=visualstudiocode&logoColor=white)](https://insiders.vscode.dev/redirect/mcp/install?name=assembly-api&config=%7B%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A//assembly-api-mcp.fly.dev/mcp%22%7D) |
+| **ChatGPT (GPTs Actions)** | OpenAPI 가져오기 | `https://assembly-api-mcp.fly.dev/openapi.json` |
+| **그 밖의 MCP 클라이언트** | 원격 URL | `https://assembly-api-mcp.fly.dev/mcp` (도구 11개: `?profile=full`) |
+
+설치 뒤에는 그냥 물어보면 됩니다. 정당·위원회 약칭(민주당, 법사위)이나 "이번주", "2026.12.29" 같은 날짜 표현도 그대로 통합니다.
+
 > 디자인 자료는 별도 워크스페이스에서 관리합니다: [design/README.md](design/README.md)
 
-## 업데이트 내역
-
-> **전체 변경사항:** [CHANGELOG](docs/CHANGELOG.md) | **v0.3→v0.4 마이그레이션:** [MIGRATION.md](MIGRATION.md)
-
-### v0.7.0 — 국회예산정책처(NABO) Open API 통합 (2026-04-12)
-
-- [docs/legislative-lifecycle.md](docs/legislative-lifecycle.md) 입법 라이프사이클 완전 가이드 — 입법 전/중/후 데이터 추적 
-- **nabo.go.kr 3개 API 통합** — 보고서 자료 검색, 정기간행물, 채용정보
-- **get_nabo MCP 도구 추가** (Full 프로필) — `type=report|periodical|recruitments`
-- **REST API `/api/nabo` 추가** — Full 프로필에서 HTTP로 NABO 데이터 접근
-- **도구 수 변경** — Lite 유지 (6개), Full 10개 → **11개** (+get_nabo)
-- **API 소스 3개** —국회 + lawmaking + NABO
-- **API 커버 287개** (276개국회 + 8 국민참여입법센터 + 3개 NABO)
-- **NABO API Key 발급** — https://www.nabo.go.kr/ko/api/apply.do?key=2509230004
-
-### v0.6.0 — 국민참여입법센터 API 통합 (2026-04-11)
-
-- **279개 API 코드 등록** (271국회 + 8 국민참여입법센터)
-- **assembly_org 확장** — `type=lawmaking`으로 입법현황/계획/예고, 행정예고, 법령해석례, 의견제시사례 접근 (14개 엔드포인트)
-- **Lite/Full 도구 수 변경 없음** (6/10개 유지, 파라미터 확장만)
-- **fast-xml-parser 의존성 추가** — lawmaking API XML 응답 파싱
-- **국민참여입법센터 API 사용 시** — [opinion.lawmaking.go.kr](https://opinion.lawmaking.go.kr)에서 OC(정보공개 서비스 신청 ID) 발급 필요
-
-### v0.5.0 — API 커버율 대폭 확장 (2026-04-09)
-
-- **271개 API 코드 일괄 발굴** (98.2%) — 자동 발굴 스크립트로 276개 중 271개 코드 확인
-- **107개 API 전용 도구 통합** (39% 커버율) — Tier 1~3 단계적 통합 완료
-- **ALLBILL 의안정보 통합 API** — 의안 심사경과(소관위→법사위→본회의→공포) 자동 포함
-- **역대 국회 데이터** — `assembly_member(scope="history")`로 역대 의원/선거/의장 13개 API 접근
-- **국정감시 확장** — 국정조사/시정연설/인사청문/토론회 회의록 + 결과보고서
-- **영문 API 지원** — 4개 도구에 `lang="en"` 파라미터로 영문 데이터 접근
-- **보도자료/연구자료 확장** — `assembly_org(type="press")`, `research_data(source="future")`
-- **정당 의석수 통계** — `assembly_member(mode="party_stats")`
-
-> 도구 수 변경 없음 (Lite 6개 / Full 10개). 기존 사용자 영향 없음.
-
-### v0.4.0 — 도구 구조 대규모 통합 (Breaking Change)
-
-| v0.3 (이전) | v0.4+ (현재) |
-|------------|-------------|
-| `search_members` + `analyze_legislator` | **`assembly_member`** |
-| `search_bills` + `track_legislation` | **`assembly_bill`** |
-| `get_schedule` + `search_meetings` + `get_votes` | **`assembly_session`** |
-| `get_committees` + `search_petitions` + `get_legislation_notices` | **`assembly_org`** |
-| `get_bill_detail` + `get_bill_review` + `get_bill_history` + `get_bill_proposers` | **`bill_detail`** (Full) |
-| `search_library` + `search_research_reports` + `get_budget_analysis` | **`research_data`** (Full) |
-
-자세한 도구 매핑은 [docs/tool-mapping.md](docs/tool-mapping.md)를 참조하세요.
-
-## 주요 기능
-
-- **6개 Lite / 11개 Full 프로필 도구** — 도메인 엔티티 기반 통합 ([활용 사례 100선](USECASE.md))
-- **287개 API 접근 (276개국회 + 8 국민참여입법센터 + 3개 NABO)** — `discover_apis` + `query_assembly` 범용 도구
-- **279개 API 코드 등록 (271개국회 + 8 국민참여입법센터)** — 107개 전용 도구 통합, 나머지 `query_assembly`로 즉시 호출
-- **영문 API 지원** — `lang="en"` 파라미터로 의원/일정/의안/위원회 영문 데이터
-- **역대 국회 데이터** — `scope="history"`로 역대 의원/선거/의장 접근
-- **ALLBILL 심사경과** — 의안 조회 시 소관위→법사위→본회의→공포 타임라인 자동 포함
-- **입법 라이프사이클 완전 추적** — 입법계획/예고(입법 전)→심사/표결(입법 중)→NABO 분석(입법 후) 통합 ([legislative-lifecycle](docs/legislative-lifecycle.md))
-- **CLI 지원** — 터미널에서 직접 국회 데이터 조회
-- **이중 Transport** — stdio (Claude Desktop) + HTTP (원격 서버)
-- **REST API + OpenAPI 스펙** — ChatGPT GPTs Actions 지원 (`/openapi.json`)
-- **성능 최적화** — SWR 캐시, DNS 프리워밍, gzip 압축, 예측 프리패치, MCP Progress/Logging
-
-## 빠른 시작
-
-### 사전 조건
-
-- **국회 API 키** — [open.assembly.go.kr](https://open.assembly.go.kr)에서 무료 발급 (`sample` 키로 테스트 가능)
-- **국민참여입법센터 API 키(선택)** — [opinion.lawmaking.go.kr](https://opinion.lawmaking.go.kr)에서 정보공개 서비스 신청 후 OC 발급 필요. 미설정 시 해당 API 호출 불가.
-
-### 방법 1: 자동 설치 (로컬, 권장)
-
-Node.js 18 이상이 필요합니다 ([nodejs.org](https://nodejs.org)).
+### 자동 설치
 
 ```bash
-npx assembly-api-mcp setup
+npx -y assembly-api-mcp setup
 ```
 
-대화형 마법사가 API 키 입력 → 프로필 선택 → AI 클라이언트 설정을 자동으로 처리합니다. macOS, Windows, Linux 모두 동일한 명령으로 설치됩니다.
+마법사가 인증키(선택) → 도구 구성 → 사용할 AI 클라이언트를 물어보고 설정 파일을 대신 고칩니다. 기존 설정은 `.bak`으로 백업하고 다른 MCP 서버 설정은 건드리지 않습니다. macOS·Windows·Linux 모두 같은 명령입니다.
 
-### 방법 2: 원격 서버 (설치 불필요)
+질문 없이 한 줄로 끝내려면:
 
-설치 없이 URL만으로 바로 사용할 수 있습니다.
-
-**[설정 도우미](https://assembly-api-mcp.fly.dev/)** 페이지에서 API 키를 입력하면 사용 중인 AI 클라이언트에 맞는 설정 코드를 자동으로 생성해 줍니다.
-
-직접 URL을 구성할 수도 있습니다:
-
-```
-https://assembly-api-mcp.fly.dev/mcp?key=YOUR_API_KEY&profile=lite
+```bash
+npx -y assembly-api-mcp setup --yes --client claude-desktop,cursor --key 발급받은_인증키
 ```
 
-| 파라미터 | 필수 | 기본값 | 설명 |
-|---------|------|--------|------|
-| `key` | O | `sample` | 열린국회정보 API 키 |
-| `profile` | X | `lite` | `lite` (6개 도구) 또는 `full` (11개 도구) |
+| 옵션 | 설명 |
+|---|---|
+| `--yes`, `-y` | 질문 없이 진행 (키가 없으면 체험 모드로 설치) |
+| `--key KEY` | 열린국회정보 인증키 |
+| `--profile lite\|full` | 도구 구성. `lite` 6개(기본), `full` 11개 |
+| `--client 목록` | `claude-desktop`, `claude-code`, `cursor`, `vscode`, `windsurf`, `gemini`, `codex` (쉼표 구분) |
+| `--nabo-key KEY`, `--lawmaking-oc OC` | 국회예산정책처·국민참여입법센터 키 (선택) |
 
-> `sample` 키로 최대 10건까지 테스트할 수 있습니다.
+### 원격 서버 (설치 불필요)
 
-### 방법 3: 수동 설치
+```
+https://assembly-api-mcp.fly.dev/mcp
+```
+
+| 설정 | 방법 | 설명 |
+|---|---|---|
+| 인증키 (선택) | 헤더 `apikey: KEY` (권장) 또는 `?key=KEY` | 없으면 체험 모드. 헤더는 `x-api-key`, `Authorization: Bearer KEY`도 됩니다 |
+| 도구 구성 | `?profile=lite` (기본) 또는 `?profile=full` | Lite 6개 / Full 11개 |
+
+[설정 도우미](https://assembly-api-mcp.fly.dev/) 페이지에서 클라이언트별 설정 코드를 만들어 줍니다.
+
+### 인증키 (무료, 선택)
+
+1. [open.assembly.go.kr](https://open.assembly.go.kr) 회원가입 → 마이페이지 → OPEN API → 인증키 발급
+2. `npx -y assembly-api-mcp setup`을 다시 실행해 키를 넣거나, 설정의 `ASSEMBLY_API_KEY`에 직접 넣습니다
+
+| | 인증키 없음 (체험 모드) | 인증키 있음 |
+|---|---|---|
+| 호출당 결과 | 5건 (페이지 이동 불가) | 최대 100건, 전체 페이지 |
+| 응답 표시 | `status: "LIMITED"` + 안내 | `status: "OK"` |
+
+국민참여입법센터(`assembly_org type="lawmaking"`)와 국회예산정책처(`get_nabo`) 자료는 각 기관 키가 따로 필요합니다: [입법센터 OC](https://opinion.lawmaking.go.kr), [NABO 키](https://www.nabo.go.kr/ko/api/apply.do?key=2509230004).
+
+### 직접 빌드
 
 > 상세한 가이드는 [QUICK_START.md](QUICK_START.md)를 참조하세요.
 
 ```bash
-# 1. 설치 (Node.js 18 이상 필요)
 git clone https://github.com/hollobit/assembly-api-mcp.git
 cd assembly-api-mcp
 npm install && npm run build
-
-# 2. API 키 설정
-cp .env.example .env
-# .env 파일에 ASSEMBLY_API_KEY 입력 (발급: https://open.assembly.go.kr)
-
-# 3. 테스트
-npx tsx src/cli.ts test
+node dist/index.js setup --local     # 이 폴더의 빌드를 클라이언트에 등록
 ```
+
+## 주요 기능
+
+- **도구 6개(Lite) / 11개(Full)** — 의원·법안·회의·기관 단위로 묶은 통합 도구 ([활용 사례 100선](USECASE.md))
+- **국회 API 281개 전부 접근** — 내장 카탈로그에서 `discover_apis`로 찾아 `query_assembly`로 호출. 필수 인자가 빠지면 무엇이 필요한지 알려 줍니다. 국민참여입법센터 8개·NABO 3개 API도 함께 제공
+- **믿을 수 있는 응답** — 모든 응답에 `status`가 붙습니다. "없음"(`NOT_FOUND`), "일부만 받음"(`LIMITED`), "조회 실패"(오류 코드)를 구분하고, 다음에 무엇을 부를지 `next`로 알려 줍니다
+- **편한 입력** — 약칭(민주당, 법사위), 의안번호(2223695), 여러 날짜 표기(오늘, 이번주, 20261229)를 그대로 받습니다
+- **표결 분석** — 의안별 찬반 집계와 의원별·정당별 표결
+- **입법 전 과정 추적** — 입법계획·예고 → 위원회 심사 → 본회의 표결 → 공포 ([legislative-lifecycle](docs/legislative-lifecycle.md))
+- **역대 국회·영문 데이터** — `scope="history"`, `lang="en"`
+- **REST API + OpenAPI 스펙** — MCP 도구와 같은 결과를 HTTP로 (`/api/*`, `/openapi.json`)
+- **stdio + HTTP** — 로컬 실행과 원격 서버 모두 지원, CLI 포함
+
+## 업데이트 내역
+
+> **전체 변경사항:** [CHANGELOG](docs/CHANGELOG.md) | **이전 버전에서 올리기:** [MIGRATION.md](MIGRATION.md)
+
+### v1.0.0 — 쉬운 설치, 믿을 수 있는 응답 (2026-12-29)
+
+- **인증키 없이 시작** — 체험 모드(호출당 5건). 더 이상 동작하지 않는 `sample` 키 의존 제거
+- **Claude Code 플러그인, 한 줄 설치, 원클릭 배지, MCP Registry 등록 파일**
+- **응답 형식 통일** — `status` / `total` / `returned` / `hint` / `next` ([MIGRATION](MIGRATION.md#v07--v10))
+- **잘못된 결과를 내던 호출 수정** — 의안 상세, 일정 기간 조회, 의원별 표결, 회의록, 청원·의안 통계, 연구자료 검색 등
+- **REST API를 MCP 도구와 같은 코드로 통합**, 쓰지 않는 옛 코드 21개 파일 삭제
+- 도구 이름과 Lite 6개 / Full 11개 구성은 그대로입니다
+
+### v0.7.0 — 국회예산정책처(NABO) Open API 통합 (2026-04-12)
+
+- `get_nabo` 도구 추가 (Full) — 보고서·정기간행물·채용정보. REST `/api/nabo`
+- [입법 라이프사이클 가이드](docs/legislative-lifecycle.md) 추가
+
+### v0.6.0 — 국민참여입법센터 API 통합 (2026-04-11)
+
+- `assembly_org(type="lawmaking")` — 입법현황·계획·예고, 행정예고, 법령해석례, 의견제시사례
+
+### v0.5.0 — API 커버율 확장 (2026-04-09)
+
+- 역대 국회(`scope="history"`), 영문(`lang="en"`), 국정감사·인사청문 회의록, 보도자료, 정당 의석 통계
+
+### v0.4.0 — 도구 구조 통합 (Breaking Change)
+
+v0.3의 개별 도구들을 엔티티 단위 도구로 합쳤습니다. 대조표는 [MIGRATION.md](MIGRATION.md#v03--v04)를 참조하세요.
 
 ## AI 클라이언트 연동
 
-> 상세한 설정 가이드는 [QUICK_START.md](QUICK_START.md)를 참조하세요.
+인증키는 선택입니다. 키가 없으면 체험 모드(호출당 5건)로 동작합니다. 아래 예시에서 키 없이 쓰려면 `ASSEMBLY_API_KEY`나 `apikey` 줄을 빼면 됩니다.
 
-### Claude Desktop (stdio)
+> 처음 설치하는 방법을 단계별로 보려면 [QUICK_START.md](QUICK_START.md)를 참조하세요.
 
-`~/Library/Application Support/Claude/claude_desktop_config.json` (macOS):
+### 자동 설정 (권장)
+
+`npx -y assembly-api-mcp setup`은 아래 설정 파일을 대신 고칩니다. 기존 파일은 `.bak`으로 백업하고, 다른 MCP 서버 설정은 그대로 둡니다. 기존 파일이 올바른 JSON이 아니면 건드리지 않고 오류를 알립니다.
+
+| `--client` 값 | 고치는 파일 |
+|---|---|
+| `claude-desktop` | macOS `~/Library/Application Support/Claude/claude_desktop_config.json`, Windows `%APPDATA%\Claude\claude_desktop_config.json`, Linux `~/.config/Claude/claude_desktop_config.json` |
+| `claude-code` | 현재 폴더의 `.mcp.json` |
+| `cursor` | `~/.cursor/mcp.json` |
+| `vscode` | 현재 폴더의 `.vscode/mcp.json` |
+| `windsurf` | `~/.codeium/windsurf/mcp_config.json` |
+| `gemini` | `~/.gemini/settings.json` |
+| `codex` | `~/.codex/config.toml` |
+
+`claude-code`와 `vscode`는 명령을 실행한 폴더에 설정을 만듭니다. 인증키가 든 `.mcp.json`이나 `.vscode/mcp.json`을 git에 커밋하지 않도록 주의하세요.
+
+### Claude Code
+
+플러그인으로 설치하면 원격 서버(Full 11개 도구)에 연결되고, 도구 사용법을 담은 스킬도 함께 들어갑니다. 인증키는 플러그인 설정에서 선택으로 넣습니다.
+
+```
+/plugin marketplace add hollobit/assembly-api-mcp
+/plugin install assembly-api@assembly-api-marketplace
+```
+
+플러그인 없이 연결하려면:
+
+```bash
+# 원격 서버
+claude mcp add --transport http assembly-api https://assembly-api-mcp.fly.dev/mcp --header "apikey: YOUR_API_KEY"
+
+# 로컬 실행
+claude mcp add --env ASSEMBLY_API_KEY=YOUR_API_KEY --transport stdio assembly-api -- npx -y assembly-api-mcp
+```
+
+### Claude Desktop · Cursor · Windsurf · Gemini CLI (로컬)
+
+위 표의 설정 파일에 아래 내용을 넣습니다. 네 클라이언트의 형식이 같습니다.
 
 ```json
 {
   "mcpServers": {
     "assembly-api": {
-      "command": "node",
-      "args": ["/absolute/path/to/assembly-api-mcp/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "assembly-api-mcp"],
       "env": {
-        "ASSEMBLY_API_KEY": "your-api-key-here",
+        "ASSEMBLY_API_KEY": "YOUR_API_KEY",
+        "MCP_TRANSPORT": "stdio",
         "MCP_PROFILE": "lite"
       }
     }
@@ -148,188 +190,162 @@ npx tsx src/cli.ts test
 }
 ```
 
-> Claude Desktop을 완전히 종료(트레이 포함)한 후 재시작해야 설정이 적용됩니다.
+저장소를 받아 직접 빌드했다면 `"command": "node"`, `"args": ["/absolute/path/to/assembly-api-mcp/dist/index.js"]`로 바꿉니다.
 
-### Claude Code (CLI)
+> Claude Desktop은 완전히 종료(트레이 포함)한 뒤 다시 실행해야 설정이 적용됩니다.
 
-```bash
-claude mcp add assembly-api -- node /absolute/path/to/assembly-api-mcp/dist/index.js
-```
+### VS Code
 
-또는 프로젝트 루트에 `.mcp.json` 파일을 생성합니다:
-
-```json
-{
-  "mcpServers": {
-    "assembly-api": {
-      "command": "node",
-      "args": ["/absolute/path/to/assembly-api-mcp/dist/index.js"],
-      "env": {
-        "ASSEMBLY_API_KEY": "your-api-key-here"
-      }
-    }
-  }
-}
-```
-
-### Gemini CLI
-
-`~/.gemini/settings.json`:
-
-```json
-{
-  "mcpServers": {
-    "assembly-api": {
-      "command": "node",
-      "args": ["/absolute/path/to/assembly-api-mcp/dist/index.js"],
-      "env": {
-        "ASSEMBLY_API_KEY": "your-api-key-here"
-      }
-    }
-  }
-}
-```
-
-### VS Code (GitHub Copilot / Claude Extension)
-
-프로젝트 루트에 `.vscode/mcp.json` 파일을 생성합니다:
+프로젝트 루트의 `.vscode/mcp.json`에 넣습니다. 최상위 키가 `mcpServers`가 아니라 `servers`입니다.
 
 ```json
 {
   "servers": {
     "assembly-api": {
-      "command": "node",
-      "args": ["${workspaceFolder}/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "assembly-api-mcp"],
       "env": {
-        "ASSEMBLY_API_KEY": "your-api-key-here"
+        "ASSEMBLY_API_KEY": "YOUR_API_KEY",
+        "MCP_TRANSPORT": "stdio",
+        "MCP_PROFILE": "lite"
       }
     }
   }
 }
 ```
 
-### Cursor IDE
+### Codex CLI
 
-`~/.cursor/mcp.json` 또는 프로젝트 루트 `.cursor/mcp.json`:
+`~/.codex/config.toml`:
 
-```json
-{
-  "mcpServers": {
-    "assembly-api": {
-      "command": "node",
-      "args": ["/absolute/path/to/assembly-api-mcp/dist/index.js"],
-      "env": {
-        "ASSEMBLY_API_KEY": "your-api-key-here"
-      }
-    }
-  }
-}
-```
+```toml
+[mcp_servers.assembly-api]
+command = "npx"
+args = ["-y", "assembly-api-mcp"]
 
-### Windsurf
-
-`~/.codeium/windsurf/mcp_config.json`:
-
-```json
-{
-  "mcpServers": {
-    "assembly-api": {
-      "command": "node",
-      "args": ["/absolute/path/to/assembly-api-mcp/dist/index.js"],
-      "env": {
-        "ASSEMBLY_API_KEY": "your-api-key-here"
-      }
-    }
-  }
-}
+[mcp_servers.assembly-api.env]
+ASSEMBLY_API_KEY = "YOUR_API_KEY"
+MCP_TRANSPORT = "stdio"
+MCP_PROFILE = "lite"
 ```
 
 ### claude.ai (웹) / Claude 모바일
 
-설치 없이 원격 서버 URL을 등록하여 사용합니다. **Pro 이상 플랜** 필요.
+설정 → 커넥터 → 커스텀 커넥터 추가에서 원격 서버 URL을 등록합니다.
 
-1. Settings → Integrations → Add More → Custom MCP server
-2. URL: `https://assembly-api-mcp.fly.dev/mcp?key=YOUR_API_KEY&profile=lite`
+```
+https://assembly-api-mcp.fly.dev/mcp
+```
 
-> 자세한 설정 방법은 [QUICK_START.md](QUICK_START.md)를 참조하세요.
+헤더를 넣을 수 없는 화면에서는 `https://assembly-api-mcp.fly.dev/mcp?key=YOUR_API_KEY`처럼 URL에 키를 붙입니다. URL의 키는 접속 기록에 남을 수 있으므로, 헤더를 지원하는 클라이언트에서는 헤더를 쓰세요. 도구 11개를 모두 쓰려면 `profile=full`을 붙입니다.
 
 ### ChatGPT (GPTs Actions)
 
-ChatGPT GPTs에서 OpenAPI Actions로 국회 API를 사용할 수 있습니다.
-
 1. GPT 생성 → Configure → Actions → Create new action
-2. **Import from URL**: `https://assembly-api-mcp.fly.dev/openapi.json?profile=full`
-3. 각 요청의 `key` 파라미터에 API 키 포함
+2. **Import from URL**: `https://assembly-api-mcp.fly.dev/openapi.json` (Full 경로까지: `?profile=full`)
+3. 인증키를 쓰려면 Authentication → API Key → Custom, 헤더 이름 `apikey`
 
-> REST API를 직접 호출할 수도 있습니다. 엔드포인트 목록은 [QUICK_START.md](QUICK_START.md)를 참조하세요.
+> `?profile=full`로 가져온 스펙의 Full 전용 경로는 호출할 때도 `profile=full` 인자가 필요합니다. 없으면 HTTP 403이 돌아옵니다.
 
-### HTTP 모드 (원격 클라이언트용)
-
-stdio를 지원하지 않는 클라이언트는 HTTP 모드로 서버를 실행하여 연결할 수 있습니다:
+### HTTP 모드 (직접 운영)
 
 ```bash
-ASSEMBLY_API_KEY=your-api-key MCP_TRANSPORT=http MCP_PORT=3000 npm start
+MCP_TRANSPORT=http MCP_PORT=3000 npm start
 # → MCP 엔드포인트: http://localhost:3000/mcp
-# → REST API: http://localhost:3000/api/members?key=YOUR_KEY
-# → OpenAPI 스펙: http://localhost:3000/openapi.json
-# → 상태 확인: http://localhost:3000/health
+# → REST API:       http://localhost:3000/api/members?name=박주민
+# → OpenAPI 스펙:   http://localhost:3000/openapi.json
+# → 상태 확인:      http://localhost:3000/health
 ```
 
-외부에서 접근하려면 ngrok 등 터널링 도구를 사용하세요:
+요청에 키가 없으면 서버에 설정한 `ASSEMBLY_API_KEY`를 씁니다. 외부에 공개하는 서버라면 이 값을 비워 두고, 사용자마다 자기 키를 헤더로 보내게 하세요.
+
+### REST API
+
+경로마다 MCP 도구를 그대로 부르므로 결과가 같습니다. 쿼리 인자는 도구의 인자 이름과 같고, 전체 경로 20개는 [QUICK_START.md](QUICK_START.md#rest-api-경로)에 있습니다.
 
 ```bash
-ngrok http 3000
+curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills?keyword=교육&page_size=5"
 ```
+
+```json
+{"success": true, "data": {"status": "OK", "total": 686, "returned": 5, "items": ["…"], "next": ["…"]}}
+```
+
+오류는 `{"success": false, "status": "…", "error": "…", "hint": "…"}` 형식이며 HTTP 상태 코드(400, 401, 404, 429, 502, 504)로도 구분됩니다.
 
 ### 연동 지원 현황
 
-| 클라이언트 | Transport | MCP 지원 |
-|-----------|-----------|----------|
-| Claude Desktop | stdio | ✅ 네이티브 |
-| Claude Code (CLI) | stdio | ✅ 네이티브 |
-| Gemini CLI | stdio | ✅ 네이티브 |
-| VS Code (Copilot/Claude) | stdio | ✅ 네이티브 |
-| Cursor | stdio | ✅ 네이티브 |
-| Windsurf | stdio | ✅ 네이티브 |
-| claude.ai (웹) | HTTP | ✅ Integrations (Pro 이상) |
-| Claude 모바일 (iOS/Android) | HTTP | ✅ Integrations (Pro 이상) |
-| ChatGPT (GPTs) | HTTP | ✅ OpenAPI Actions (REST API) |
-| Docker / 원격 서버 | HTTP | ✅ Streamable HTTP |
+| 클라이언트 | 로컬 (stdio) | 원격 (HTTP) |
+|-----------|:---:|:---:|
+| Claude Code | ✅ | ✅ 플러그인 |
+| Claude Desktop | ✅ | ✅ 커넥터 |
+| Cursor · VS Code · Windsurf · Gemini CLI · Codex CLI | ✅ | ✅ |
+| claude.ai (웹) · Claude 모바일 | - | ✅ 커넥터 |
+| ChatGPT (GPTs) | - | ✅ OpenAPI Actions (REST API) |
 
 ## MCP 도구 목록
 
-### Lite 프로필 (6개, 기본)
+도구는 모두 읽기 전용이며, MCP annotation에도 그렇게 표시됩니다. 서버는 도구 선택 방법과 `status`의 뜻을 담은 안내(MCP `instructions`)도 함께 보냅니다.
 
-도메인 엔티티(사람/법안/회의/기관) 기반으로 통합된 프로필입니다.
+### Lite 프로필 (6개, 기본)
 
 | 도구 | 설명 |
 |------|------|
-| `assembly_member` | 의원 검색+분석 (이름 1건이면 자동 상세+발의+표결) |
-| `assembly_bill` | 의안 검색+추적+통계 (keywords로 추적, mode=stats로 통계) |
-| `assembly_session` | 일정+회의록+표결 (type=schedule/meeting/vote) |
-| `assembly_org` | 위원회+청원+입법예고 (type=committee/petition/legislation_notice) |
-| `discover_apis` | 276개 API 키워드 검색 |
-| `query_assembly` | 범용 API 직접 호출 |
-
-> 활용 예시는 [활용 사례 100선](USECASE.md)을 참조하세요. 도구 매핑 상세는 [docs/tool-mapping.md](docs/tool-mapping.md)를 참조하세요.
+| `assembly_member` | 의원 검색. 1명이면 인적사항 상세, `analyze=true`면 발의법안·최근 표결·경력·위원회 경력·SNS·의정보고서·발언영상·청원. `scope="history"` 역대 국회, `mode="party_stats"` 의석수, `lang="en"` 영문 |
+| `assembly_bill` | 법안 검색(`bill_name` 또는 `keyword`), 상세·심사경과(`bill_id`에 의안ID나 의안번호), 여러 주제 추적(`keywords`), 통계(`mode="stats"`, 세부는 `stats_detail=true`) |
+| `assembly_session` | `type="schedule"` 일정(기본: 오늘부터 2주, 최대 6개월), `"meeting"` 회의록(`conf_id`로 상세), `"vote"` 표결(`bill_id`를 주면 찬반 집계·정당별 집계·반대/기권/불참 명단) |
+| `assembly_org` | `type="committee"` 위원회, `"petition"` 청원, `"legislation_notice"` 국회 입법예고, `"press"` 보도자료, `"lawmaking"` 국민참여입법센터 |
+| `discover_apis` | 내장 카탈로그(281개 API)를 키워드로 검색. `api_code`를 주면 인자와 출력 필드까지 |
+| `query_assembly` | API 코드로 직접 호출. 필수 인자가 빠지면 이름·설명·예시를 알려 줌 |
 
 ### Full 프로필 (11개)
 
-`MCP_PROFILE=full`로 전환하면 Lite 6개 + Full 전용 5개를 사용할 수 있습니다.
-
-#### Lite 도구 (6개) — 위와 동일
-
-#### Full 전용 (5개)
+`MCP_PROFILE=full` 또는 원격 URL의 `?profile=full`로 켭니다. Lite 6개에 아래 5개가 더해집니다.
 
 | 도구 | 설명 |
 |------|------|
-| `bill_detail` | 의안 심층 조회 (상세+심사+이력+제안자+회의 통합) |
-| `committee_detail` | 위원회 심층 (현황+위원명단) |
-| `petition_detail` | 청원 심층 (목록+상세) |
-| `research_data` | 연구자료 통합 (도서관+입법조사처+예산정책처) |
-| `get_nabo` | NABO 보고서/정기간행물/채용정보 (nabo.go.kr) |
+| `bill_detail` | 법안 1건의 기본정보·심사경과·제안자·회의·회의록·표결·예결산 심사를 한 번에. `fields`로 골라 조회 |
+| `committee_detail` | 위원회 현황, 개정대상 법률, 자료실 |
+| `petition_detail` | 청원 목록·검색(`status`, `keyword`), 상세(`petition_id`에 청원ID나 청원번호), 통계(`mode="stats"`) |
+| `research_data` | 연구자료 제목 검색. `source`: `library`, `research`, `budget`, `publications`, `future`, `all`(기본) |
+| `get_nabo` | 국회예산정책처 보고서·정기간행물·채용정보 (`NABO_API_KEY` 필요) |
+
+### 응답 형식
+
+모든 도구는 같은 모양의 JSON으로 답합니다.
+
+| 항목 | 뜻 |
+|------|------|
+| `status` | 조회 결과 상태 (아래 표) |
+| `total` / `returned` | 조건에 맞는 전체 건수 / 이번에 받은 건수 |
+| `notice` | 체험 모드이거나 일부만 받았을 때의 안내 |
+| `hint` | 결과가 없거나 오류일 때 무엇을 바꾸면 되는지 |
+| `next` | 이어서 쓸 만한 호출 예시 |
+| `truncated` | 응답이 약 40,000자를 넘어 일부를 뺐을 때, 뺀 건수 |
+
+| `status` | 뜻 |
+|------|------|
+| `OK` | 조회 성공 |
+| `NOT_FOUND` | 조회했지만 조건에 맞는 자료가 없음 |
+| `LIMITED` | 체험 모드라 일부(호출당 5건)만 받음 |
+| `INCOMPLETE` | 일부 조회가 실패함. 받은 내용이 전부가 아닐 수 있고, 비어 있어도 자료가 없다는 뜻이 아님 |
+| `AUTH_ERROR`, `MISSING_KEY`, `MISSING_PARAMETER`, `INVALID_PARAMETER`, `UNKNOWN_API`, `RATE_LIMITED`, `UPSTREAM_ERROR`, `REQUEST_TIMEOUT`, `NETWORK_ERROR`, `UNKNOWN` | 조회하지 못함. `error`와 `hint`에 원인과 해결 방법. 예전 클라이언트를 위해 같은 값이 `code`에도 들어감 |
+
+### 입력 표기
+
+| 항목 | 그대로 써도 되는 예 |
+|------|------|
+| 정당 | 민주당, 국힘, 조국당 |
+| 위원회 | 법사위, 과방위, 국토위, 예결위 |
+| 의원 이름 | "박주민 의원" |
+| 의안 | 2223695, 제2223695호, PRC_… |
+| 날짜 | 20261229, 2026.12.29, 2026년 12월 29일, 오늘, 내일, 이번주, 다음주, 이번달, 올해 |
+
+> 활용 예시는 [활용 사례 100선](USECASE.md), 도구별 인자와 API 코드는 [docs/tool-mapping.md](docs/tool-mapping.md)를 참조하세요.
 
 ## CLI 사용법
+
+저장소를 받아 `npm install`까지 마친 폴더에서 실행합니다. `npx tsx src/cli.ts` 대신 `npm run cli --`를 써도 됩니다. 키가 없으면 체험 모드(호출당 5건)로 동작합니다.
 
 ### 의원 검색
 
@@ -415,7 +431,7 @@ npx tsx src/cli.ts plenary
 ### API 탐색 및 테스트
 
 ```bash
-# 열린국회정보 전체 API 목록 (276개)
+# 열린국회정보 전체 API 목록 (키가 없으면 5건만 표시)
 npx tsx src/cli.ts meta
 
 # 전체 API 작동 테스트 (11개 핵심 API 점검)
@@ -476,13 +492,13 @@ npx tsx src/cli.ts nabo --type report --page 2 --size 20
 `cross` 명령어로 국회(open.assembly.go.kr) + 국민참여입법센터(lawmaking.go.kr) + NABO(nabo.go.kr)를 동시에 검색합니다.
 
 ```bash
-# 2개 소스:국회 + NABO (예: "교육" 관련 의안과 예산 분석보고서 동시 검색)
+# 2개 소스: 국회 + NABO (예: "교육" 관련 의안과 예산 분석보고서 동시 검색)
 npx tsx src/cli.ts cross --keyword 교육 --sources assembly,nabo
 
 # 2개 소스: 국민참여입법센터 + NABO (예: "교통" 관련 입법예고와 NABO 보고서 동시 검색)
 npx tsx src/cli.ts cross --keyword 교통 --sources lawmaking,nabo
 
-# 3개 소스:국회 + 국민참여입법센터 + NABO (예: "의료" 관련 입법 전/중/후 데이터 통합 검색)
+# 3개 소스: 국회 + 국민참여입법센터 + NABO (예: "의료" 관련 입법 전/중/후 데이터 통합 검색)
 npx tsx src/cli.ts cross --keyword 의료 --sources assembly,lawmaking,nabo
 
 # 전체 소스 (기본값, --sources all)
@@ -491,7 +507,7 @@ npx tsx src/cli.ts cross --keyword 예산 --sources all --size 10
 
 **출력 예시 (`--sources assembly,lawmaking,nabo`):**
 ```
-=== "교육" 교차 검색 (국회, 국민참여입법센터, NABO) ===
+=== "교육" 교차 검색 (assembly, lawmaking, nabo) ===
 
 [국회(assembly)] 의안 검색 (총 N건)
 BILL_NO  | BILL_NAME               | COMMITTEE  | PROC_RESULT
@@ -501,7 +517,7 @@ BILL_NO  | BILL_NAME               | COMMITTEE  | PROC_RESULT
 [국민참여입법센터(lawmaking)] 입법예고 (총 N건)
 법령명         | 소관부처 | 공고일자
 --------------|----------|----------
-교육기본법     |교육부    | 2026.03.01
+교육기본법     | 교육부   | 2026.03.01
 
 [NABO(nabo.go.kr)] NABO 보고서 (총 N건)
 제목                      | 작성부서 | 게시일
@@ -527,10 +543,12 @@ BILL_NO  | BILL_NAME               | COMMITTEE  | PROC_RESULT
 | [QUICK_START.md](QUICK_START.md) | 5분 안에 시작하는 빠른 설정 가이드 |
 | [design/README.md](design/README.md) | 디자인 자료 저장 규칙 및 외부 디자인 도구 사용 가이드 |
 | [design/DESIGN.md](design/DESIGN.md) | 이 저장소의 canonical 디자인 기준 문서 |
-| [docs/api-catalog.md](docs/api-catalog.md) | 국회 Open API 276개 전체 목록 (카테고리별 분류) |
-| [docs/mcp-api.md](docs/mcp-api.md) | MCP 도구 ↔ 국회 API 코드 매핑 (271개 발굴, 107개 통합) |
+| [docs/api-catalog.md](docs/api-catalog.md) | 국회 Open API 목록 (카테고리별 분류) |
+| [docs/mcp-api.md](docs/mcp-api.md) | MCP 도구가 쓰는 국회 API 코드 |
 | [docs/discovered-codes.md](docs/discovered-codes.md) | API 코드 발굴 과정 및 검증된 엔드포인트 파라미터 |
-| [docs/mcp-design-analysis.md](docs/mcp-design-analysis.md) | MCP 도구 설계 분석 문서 — Lite/Full 프로필 결정 근거 |
+| [docs/tool-mapping.md](docs/tool-mapping.md) | 도구별 인자와 동작, 사용 API |
+| [docs/test-scenarios.md](docs/test-scenarios.md) | 도구별 확인 시나리오 |
+| [docs/mcp-design-analysis.md](docs/mcp-design-analysis.md) | MCP 도구 설계 분석 문서 (초기 설계 기록) |
 | [docs/legislative-lifecycle.md](docs/legislative-lifecycle.md) | 입법 라이프사이클 완전 가이드 — 입법 전/중/후 데이터 추적 |
 
 ## 문제 해결
@@ -546,7 +564,7 @@ BILL_NO  | BILL_NAME               | COMMITTEE  | PROC_RESULT
       "command": "node",
       "args": ["/absolute/path/to/assembly-api-mcp/dist/index.js"],
       "env": {
-        "ASSEMBLY_API_KEY": "your-api-key",
+        "ASSEMBLY_API_KEY": "YOUR_API_KEY",
         "MCP_TRANSPORT": "stdio",
         "MCP_PROFILE": "lite"
       }
@@ -561,17 +579,28 @@ BILL_NO  | BILL_NAME               | COMMITTEE  | PROC_RESULT
 
 Claude Desktop을 **완전히 종료** (macOS: Cmd+Q, 트레이 아이콘까지 닫기) 후 재시작하세요. 설정 파일 변경은 재시작 후에만 적용됩니다.
 
-### "ASSEMBLY_API_KEY가 설정되지 않았습니다"
+### 결과가 5건만 나옴 / `status`가 `LIMITED`
 
-`.env` 파일에 키를 입력했는지 확인하세요. Claude Desktop 등 외부 클라이언트에서 실행할 때는 클라이언트 설정의 `env`에도 키를 지정해야 합니다.
+인증키 없이 체험 모드로 동작하고 있습니다. 호출당 5건만 오고 `page`, `page_size`는 적용되지 않습니다. 무료 [인증키](#api-키-발급)를 넣으면 전체 자료를 조회합니다.
 
-### API 호출이 0건 반환
+- `npx -y assembly-api-mcp setup`을 다시 실행해 키를 입력하거나, 클라이언트 설정의 `env`에 `ASSEMBLY_API_KEY`를 추가합니다.
+- 원격 서버는 `apikey` 헤더나 `?key=`로 키를 보냅니다.
+- 일정처럼 여러 건을 받아 거르는 조회는 5건 안에서만 찾으므로, `LIMITED`인데 결과가 비어 있어도 자료가 없다는 뜻이 아닙니다.
 
-일부 API는 `AGE` 파라미터가 필요합니다. 도구들은 자동으로 22대(현재)를 기본값으로 사용합니다.
+### 결과가 0건이거나 오류가 남
 
-### Rate Limit 초과
+응답의 `status`와 `hint`를 먼저 확인하세요.
 
-개발계정은 월 10,000건 제한입니다. `npx tsx src/cli.ts test`로 현재 상태를 확인하세요.
+- `NOT_FOUND` — 조회는 됐지만 조건에 맞는 자료가 없습니다. `hint`대로 검색어를 줄이거나 대수(`age`)·기간을 바꿉니다. 대수를 생략하면 현재(22대) 국회입니다.
+- `INCOMPLETE` — 일부 조회가 실패했습니다. 실패한 항목을 확인하고 다시 조회합니다.
+- `AUTH_ERROR` — 인증키가 유효하지 않습니다. 키를 고치거나, 지우고 체험 모드로 쓰세요.
+- `MISSING_KEY` — 국민참여입법센터 OC(`LAWMKING_OC`)나 국회예산정책처 키(`NABO_API_KEY`)가 없습니다. 해당 자료를 쓸 때만 필요합니다.
+- `MISSING_PARAMETER` — `query_assembly`에 필수 인자가 빠졌습니다. 응답의 `required`에 이름과 예시가 있습니다.
+- `UPSTREAM_ERROR`, `REQUEST_TIMEOUT`, `NETWORK_ERROR` — 열린국회정보나 네트워크 문제입니다. 자료가 없다는 뜻이 아니므로 잠시 뒤 다시 시도합니다.
+
+### 호출 한도 초과 (`RATE_LIMITED`)
+
+열린국회정보의 호출 한도를 넘었습니다(개발계정 기본 월 10,000건). 잠시 뒤 다시 시도하세요. 저장소를 받았다면 `npx tsx src/cli.ts test`로 API 상태를 점검할 수 있습니다.
 
 ### 포트 충돌 (HTTP 모드)
 
@@ -587,11 +616,11 @@ MCP_PORT=3001 npm start
 
 | 변수 | 필수 | 기본값 | 설명 |
 |------|------|--------|------|
-| `ASSEMBLY_API_KEY` | O | - | 열린국회정보 API 키 |
+| `ASSEMBLY_API_KEY` | X (권장) | - | 열린국회정보 인증키. 없으면 체험 모드(호출당 5건) |
 | `DATA_GO_KR_SERVICE_KEY` | X | - | 공공데이터포털 ServiceKey |
 | `NANET_API_KEY` | X | - | 국회도서관 API 키 |
-| `NABO_API_KEY` | X | - | 국회예산정책처 API 키 |
-| `LAWMKING_OC` | X | - | 국민참여입법센터 OC (정보공개 서비스 신청 ID) |
+| `NABO_API_KEY` | X | - | 국회예산정책처 API 키 (`get_nabo`에 필요) |
+| `LAWMKING_OC` | X | - | 국민참여입법센터 OC (`assembly_org type="lawmaking"`에 필요) |
 | `MCP_PROFILE` | X | `lite` | `lite` 또는 `full` |
 | `MCP_TRANSPORT` | X | `stdio` | `stdio` 또는 `http` |
 | `MCP_PORT` | X | `3000` | HTTP 모드 포트 |
@@ -600,58 +629,96 @@ MCP_PORT=3001 npm start
 
 ## API 키 발급
 
+열린국회정보 인증키는 무료이고 선택입니다. 없어도 체험 모드로 쓸 수 있지만, 전체 자료를 보려면 발급을 권장합니다.
+
 1. [열린국회정보](https://open.assembly.go.kr) 접속
 2. 회원가입 (무료)
 3. 로그인 후 마이페이지 > OPEN API > 인증키 발급
-4. 발급받은 키를 `.env` 파일의 `ASSEMBLY_API_KEY`에 입력
-
-> `sample` 키로 최대 10건까지 테스트할 수 있습니다.
+4. `npx -y assembly-api-mcp setup`에 입력하거나, 클라이언트 설정 또는 `.env`의 `ASSEMBLY_API_KEY`에 입력
 
 ### 국민참여입법센터 API 키 발급
 
 1. [opinion.lawmaking.go.kr](https://opinion.lawmaking.go.kr) 접속
 2. 정보공개 서비스 신청 (무료)
-3. 신청 승인 후 OC(Organization Code) 확인 — `@` 앞부분이 OC입니다
+3. 신청 승인 후 OC 확인 — `@` 앞부분이 OC입니다
 4. `.env` 파일에 `LAWMKING_OC=<OC값>`으로 입력
 
 ## 프로젝트 구조
 
 ```
-assembly-api/
+assembly-api-mcp/
 ├── src/
-│   ├── index.ts              # MCP 서버 진입점
-│   ├── server.ts             # McpServer 초기화 (stdio/HTTP)
-│   ├── config.ts             # 환경 변수 설정
-│   ├── cli.ts                # CLI 인터페이스
+│   ├── index.ts                  # 진입점 (서버 시작, setup·remote 명령)
+│   ├── server.ts                 # McpServer 초기화 (stdio/HTTP)
+│   ├── config.ts                 # 환경 변수, 체험 모드 판정
+│   ├── instructions.ts           # 모델에 보내는 사용 안내 (MCP instructions)
+│   ├── request-params.ts         # HTTP 요청에서 인증키·프로필 읽기
+│   ├── version.ts                # 버전 문자열
+│   ├── cli.ts                    # CLI
+│   ├── setup.ts                  # 설치 마법사
+│   ├── setup/
+│   │   ├── clients.ts            # 클라이언트별 설정 파일 위치·등록
+│   │   ├── options.ts            # setup 명령행 옵션
+│   │   └── validate.ts           # 인증키 확인
 │   ├── api/
-│   │   ├── client.ts         # HTTP 클라이언트 (캐싱/모니터링 통합)
-│   │   ├── cache.ts          # 인메모리 TTL 캐시 (LRU)
-│   │   ├── codes.ts          # 검증된 API 코드 매핑
-│   │   ├── monitor.ts        # API 응답 시간 모니터링
-│   │   └── rate-limiter.ts   # Rate Limit 추적
-│   ├── tools/                # MCP 도구 (Lite 6개 / Full 11개)
-│   │   ├── lite/             # Lite 프로필 도구 (6개)
-│   ├── openapi/              # OpenAPI REST 브릿지
-│   │   ├── router.ts         # REST 라우터 (/api/*)
-│   │   ├── handlers.ts       # REST 핸들러 (18개 엔드포인트)
-│   │   └── spec.ts           # OpenAPI 3.1 스펙 생성
-│   ├── resources/            # MCP 정적 리소스
-│   └── prompts/              # MCP 프롬프트 템플릿
-├── tests/                    # 단위 테스트 (235개)
-├── examples/
-│   └── api-tester.html       # 브라우저 API 테스터
-├── design/
-│   ├── DESIGN.md             # canonical 디자인 기준 문서
-│   └── README.md             # 디자인 자료 저장 규칙
-├── docs/
-│   ├── api-catalog.md        # 국회 API 276개 전체 목록
-│   ├── mcp-api.md            # MCP 도구 ↔ API 매핑
-│   ├── discovered-codes.md   # 발굴된 API 코드
-│   └── mcp-design-analysis.md # MCP 도구 설계 분석
-├── .env.example              # 환경 변수 템플릿
-├── Dockerfile                # Docker 이미지
-├── docker-compose.yml        # Docker Compose
-└── QUICK_START.md            # 빠른 시작 가이드
+│   │   ├── client.ts             # 열린국회정보 HTTP 클라이언트
+│   │   ├── catalog.ts            # 내장 API 카탈로그 조회
+│   │   ├── catalog.generated.ts  # 카탈로그 데이터 (자동 생성)
+│   │   ├── codes.ts              # API 코드 상수
+│   │   ├── errors.ts             # 오류 코드 분류
+│   │   ├── text.ts               # HTML 태그·엔티티 정리
+│   │   ├── lawmaking.ts          # 국민참여입법센터 클라이언트
+│   │   ├── nabo.ts               # 국회예산정책처 클라이언트
+│   │   ├── cache.ts              # 메모리 캐시
+│   │   ├── mcp-logger.ts         # MCP 로그 전달
+│   │   ├── request-context.ts    # 요청 단위 메모 (체험 모드로 잘린 호출 표시)
+│   │   ├── monitor.ts            # 응답 시간 기록
+│   │   └── rate-limiter.ts       # 호출 수 추적
+│   ├── services/
+│   │   └── tool-runner.ts        # MCP 연결 없이 도구 실행 (REST가 사용)
+│   ├── tools/
+│   │   ├── register-all.ts       # 프로필별 도구 등록
+│   │   ├── helpers.ts            # 오류 응답 변환
+│   │   ├── discover.ts           # discover_apis
+│   │   ├── query.ts              # query_assembly
+│   │   ├── nabo.ts               # get_nabo (Full)
+│   │   ├── lite/
+│   │   │   ├── index.ts          # Lite 도구 등록
+│   │   │   ├── assembly-member.ts, member-analysis.ts, member-history.ts
+│   │   │   ├── assembly-bill.ts
+│   │   │   ├── assembly-session.ts, session-schedule.ts, session-meeting.ts, session-vote.ts
+│   │   │   └── assembly-org.ts
+│   │   ├── full/                 # bill-detail, committee-detail, petition-detail, research-data
+│   │   └── shared/
+│   │       ├── register.ts       # 도구 등록 래퍼 (정규화 + 봉투)
+│   │       ├── envelope.ts       # 응답 형식 (status, notice, truncated …)
+│   │       ├── hints.ts          # 도구별 hint·next
+│   │       ├── normalize.ts      # 약칭·날짜·의안번호 정규화
+│   │       ├── bill-lookup.ts    # 의안 1건 조회
+│   │       ├── petitions.ts      # 청원 조회
+│   │       └── fetch-all.ts      # 여러 페이지 모아 받기
+│   ├── openapi/
+│   │   ├── routes.ts             # REST 경로 20개 → 도구 매핑
+│   │   ├── router.ts             # /api/*, /openapi.json 처리
+│   │   └── spec.ts               # OpenAPI 3.1 스펙 생성
+│   ├── pages/landing.ts          # 설정 도우미 페이지
+│   ├── resources/static-data.ts  # MCP 리소스
+│   └── prompts/templates.ts      # MCP 프롬프트
+├── tests/unit/                   # 단위 테스트 (vitest)
+├── scripts/
+│   ├── build-catalog.ts          # API 카탈로그 갱신
+│   ├── check-versions.mjs        # 버전 문자열 일치 확인
+│   ├── discover-all-codes.ts     # API 코드 일괄 발굴 (초기 조사용)
+│   └── test-lawmaking.ts         # 입법센터 API 점검
+├── plugins/assembly-api/         # Claude Code 플러그인 (원격 연결 + 스킬)
+├── .claude-plugin/marketplace.json  # 플러그인 마켓플레이스 정의
+├── server.json                   # MCP Registry 등록 파일
+├── examples/                     # 설정 예시, 브라우저 API 테스터
+├── design/                       # 디자인 기준 문서
+├── docs/                         # 상세 문서
+├── .env.example                  # 환경 변수 템플릿
+├── Dockerfile, docker-compose.yml, fly.toml, smithery.yaml
+└── QUICK_START.md
 ```
 
 ## 개발
@@ -662,9 +729,14 @@ npm test           # 테스트 실행
 npm run dev        # 개발 모드 (tsx)
 npm run cli        # CLI 실행
 npm run lint       # 타입 체크 (tsc --noEmit)
+
+npx tsx scripts/build-catalog.ts   # API 카탈로그 갱신 (ASSEMBLY_API_KEY 필요)
+node scripts/check-versions.mjs    # 버전 문자열 일치 확인
 ```
 
 ## Docker
+
+`docker-compose.yml`이 `.env`를 읽으므로 먼저 `cp .env.example .env`를 실행합니다. 인증키는 비워 두어도 됩니다.
 
 ```bash
 docker compose up -d

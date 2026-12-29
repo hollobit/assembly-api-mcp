@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { loadConfig, API_BASE_URLS, ASSEMBLY_ERROR_CODES } from "../../src/config.js";
+import { hasAssemblyKey, loadConfig, API_BASE_URLS, NO_API_KEY } from "../../src/config.js";
 
 describe("config", () => {
   const originalEnv = { ...process.env };
@@ -14,9 +14,21 @@ describe("config", () => {
   });
 
   describe("loadConfig", () => {
-    it("ASSEMBLY_API_KEY가 없으면 에러를 던진다", () => {
+    it("ASSEMBLY_API_KEY가 없어도 체험 모드로 시작한다", () => {
       delete process.env.ASSEMBLY_API_KEY;
-      expect(() => loadConfig()).toThrow("ASSEMBLY_API_KEY");
+      const config = loadConfig();
+      expect(config.apiKeys.assemblyApiKey).toBe(NO_API_KEY);
+      expect(hasAssemblyKey(config)).toBe(false);
+    });
+
+    it.each([
+      ["0123456789abcdef", true],
+      ["sample", false],
+      ["SAMPLE", false],
+      ["   ", false],
+    ])("hasAssemblyKey: ASSEMBLY_API_KEY=%j → %s", (key, expected) => {
+      process.env.ASSEMBLY_API_KEY = key;
+      expect(hasAssemblyKey(loadConfig())).toBe(expected);
     });
 
     it("ASSEMBLY_API_KEY가 있으면 설정을 반환한다", () => {
@@ -74,14 +86,6 @@ describe("config", () => {
     it("올바른 Base URL을 포함한다", () => {
       expect(API_BASE_URLS.openAssembly).toContain("open.assembly.go.kr");
       expect(API_BASE_URLS.dataGoKr).toContain("apis.data.go.kr");
-    });
-  });
-
-  describe("ASSEMBLY_ERROR_CODES", () => {
-    it("주요 에러코드가 정의되어 있다", () => {
-      expect(ASSEMBLY_ERROR_CODES["INFO-000"]).toBeDefined();
-      expect(ASSEMBLY_ERROR_CODES["INFO-200"]).toContain("인증키");
-      expect(ASSEMBLY_ERROR_CODES["INFO-300"]).toContain("제한");
     });
   });
 });

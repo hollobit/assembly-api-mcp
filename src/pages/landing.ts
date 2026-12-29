@@ -132,9 +132,9 @@ export function getLandingPageHtml(baseUrl: string): string {
 
   <label for="apiKey">API 키</label>
   <div class="hint">
-    <a href="https://open.assembly.go.kr" target="_blank">open.assembly.go.kr</a>에서 무료 발급 · 없으면 <code>sample</code> 키로 10건까지 테스트 가능
+    <a href="https://open.assembly.go.kr" target="_blank">open.assembly.go.kr</a>에서 무료 발급 · 비워 두면 체험 모드(호출당 5건)로 연결됩니다
   </div>
-  <input type="text" id="apiKey" placeholder="발급받은 API 키 또는 sample" autocomplete="off" spellcheck="false">
+  <input type="text" id="apiKey" placeholder="발급받은 API 키 (비워 두면 체험 모드)" autocomplete="off" spellcheck="false">
 
   <div class="hint" style="margin-top:0.75rem">
     <strong>국민참여입법센터 API (선택)</strong> —
@@ -153,7 +153,7 @@ export function getLandingPageHtml(baseUrl: string): string {
 
   <div class="btn-row">
     <button class="btn btn-primary" onclick="generate()">설정 코드 생성</button>
-    <button class="btn btn-sample" onclick="useSample()">sample 키로 체험하기</button>
+    <button class="btn btn-sample" onclick="useSample()">키 없이 체험하기</button>
   </div>
 </div>
 
@@ -187,14 +187,17 @@ const CLIENTS = [
 ];
 
 function getValues() {
-  const key = document.getElementById("apiKey").value.trim() || "sample";
+  const key = document.getElementById("apiKey").value.trim();
   const profile = document.querySelector('input[name="profile"]:checked').value;
   const lawmakingOc = document.getElementById("lawmakingOc").value.trim() || undefined;
   return { key, profile, lawmakingOc };
 }
 
 function mcpUrl(key, profile, lawmakingOc) {
-  let url = BASE + "/mcp?key=" + encodeURIComponent(key) + "&profile=" + profile;
+  let url = BASE + "/mcp?profile=" + profile;
+  if (key) {
+    url += "&key=" + encodeURIComponent(key);
+  }
   if (lawmakingOc) {
     url += "&lawmakingOc=" + encodeURIComponent(lawmakingOc);
   }
@@ -307,7 +310,7 @@ function renderPanel(id, key, profile, lawmakingOc) {
 }
 
 function generate() {
-  const { key, profile } = getValues();
+  const { key, profile, lawmakingOc } = getValues();
   const tabsEl = document.getElementById("tabs");
   const panelsEl = document.getElementById("panels");
 
@@ -326,7 +329,7 @@ function generate() {
 }
 
 function useSample() {
-  document.getElementById("apiKey").value = "sample";
+  document.getElementById("apiKey").value = "";
   generate();
 }
 

@@ -1,6 +1,7 @@
 {
   "name": "assembly-api-mcp",
-  "version": "0.7.0",
+  "version": "1.0.0",
+  "mcpName": "io.github.hollobit/assembly-api-mcp",
   "description": "대한민국 국회 Open API MCP 서버 — 국회의원, 의안, 일정, 회의록 등 국회 데이터 접근",
   "type": "module",
   "main": "dist/index.js",
@@ -41,7 +42,8 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.0",
     "dotenv": "^16.4.7",
-    "fast-xml-parser": "^4.5.0"
+    "fast-xml-parser": "^4.5.0",
+    "zod": "^3.25.0 || ^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.2",

@@ -15,8 +15,10 @@ import { type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type AppConfig } from "../../config.js";
 import { createApiClient } from "../../api/client.js";
 import { createLawmakingClient, type Interpretation, type OpinionCase } from "../../api/lawmaking.js";
-import { API_CODES } from "../../api/codes.js";
+import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
+import { getPetitionDetail, listPetitions } from "../shared/petitions.js";
+import { registerAssemblyTool } from "../shared/register.js";
 
 // lawmaking API 응답에서 리스트 추출 헬퍼
 function extractLawmakingRows(result: Record<string, unknown>): Record<string, unknown>[] {
@@ -165,51 +167,22 @@ async function handleCommittee(
 async function handlePetition(
   params: OrgParams,
   api: ReturnType<typeof createApiClient>,
-  maxPageSize: number,
+  limits: { readonly defaultPageSize: number; readonly maxPageSize: number },
 ) {
   if (params.petition_id) {
-    const detail = await api.fetchOpenAssembly(
-      API_CODES.PETITION_DETAIL,
-      { PTT_ID: params.petition_id },
-    );
-    const row = detail.rows[0];
-    if (!row) return { total: 0, items: [] };
-    return {
-      total: 1,
-      items: [{
-        청원번호: row.BILL_NO,
-        청원명: row.BILL_NAME,
-        청원인: row.PROPOSER,
-        소개의원: row.APPROVER,
-        제출일: row.PROPOSE_DT,
-        소관위: row.CURR_COMMITTEE,
-        처리상태: row.PROC_RESULT_CD,
-        링크: row.LINK_URL,
-      }],
-    };
+    return getPetitionDetail(api, params.petition_id, params.age);
   }
-
-  const apiCode = params.petition_status === "all"
-    ? API_CODES.PETITION_LIST
-    : API_CODES.PETITION_PENDING;
-
-  const queryParams: Record<string, string | number> = {};
-  if (params.petition_status === "all") queryParams.ERACO = "제22대";
-  if (params.page) queryParams.pIndex = params.page;
-  if (params.page_size) queryParams.pSize = Math.min(params.page_size, maxPageSize);
-
-  const result = await api.fetchOpenAssembly(apiCode, queryParams);
-
-  const formatted = result.rows.map((row) => ({
-    청원번호: row.BILL_NO,
-    청원명: row.BILL_NAME,
-    청원인: row.PROPOSER,
-    소개의원: row.APPROVER,
-    제출일: row.PROPOSE_DT,
-    소관위: row.CURR_COMMITTEE,
-  }));
-
-  return { total: result.totalCount, items: formatted };
+  return listPetitions(
+    api,
+    {
+      status: params.petition_status,
+      keyword: params.keyword,
+      age: params.age,
+      page: params.page,
+      page_size: params.page_size,
+    },
+    limits,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -221,60 +194,61 @@ async function handleLegislation(
   api: ReturnType<typeof createApiClient>,
   maxPageSize: number,
 ) {
-  const queryParams: Record<string, string | number> = {};
-  if (params.page) queryParams.pIndex = params.page;
-  if (params.page_size) queryParams.pSize = Math.min(params.page_size, maxPageSize);
+  // 진행중 입법예고는 BILL_NAME 부분 일치를 서버에서 지원한다
+  const nameFilter = params.bill_name ?? params.keyword;
+  const result = await api.fetchOpenAssembly(API_CODES.LEGISLATION_ACTIVE, {
+    ...(nameFilter ? { BILL_NAME: nameFilter } : {}),
+    pIndex: params.page ?? 1,
+    pSize: Math.min(params.page_size ?? 20, maxPageSize),
+  });
 
-  const result = await api.fetchOpenAssembly(API_CODES.LEGISLATION_ACTIVE, queryParams);
-
-  let rows = result.rows;
-  if (params.bill_name) {
-    const kw = params.bill_name.toLowerCase();
-    rows = rows.filter((row) =>
-      String(row.BILL_NAME ?? "").toLowerCase().includes(kw),
-    );
-  }
-
-  const formatted = rows.map((row) => ({
-    의안번호: row.BILL_NO,
-    법률안명: row.BILL_NAME,
-    제안자구분: row.PROPOSER_KIND_CD,
-    소관위: row.CURR_COMMITTEE,
-    게시종료일: row.NOTI_ED_DT,
+  const items = result.rows.map((row) => ({
+    의안ID: row.BILL_ID ?? null,
+    의안번호: row.BILL_NO ?? null,
+    법률안명: row.BILL_NAME ?? null,
+    제안자: row.PROPOSER ?? null,
+    제안자구분: row.PROPOSER_KIND_CD ?? null,
+    소관위원회: row.CURR_COMMITTEE ?? null,
+    게시종료일: row.NOTI_ED_DT ?? null,
+    링크: row.LINK_URL ?? null,
   }));
 
-  return { total: formatted.length, items: formatted };
+  return { total: result.totalCount, items };
 }
 
 // ---------------------------------------------------------------------------
 // Press handler
 // ---------------------------------------------------------------------------
 
+/** 보도자료 본문 미리보기 길이 */
+const PRESS_PREVIEW_CHARS = 200;
+
 async function handlePress(
   params: OrgParams,
   api: ReturnType<typeof createApiClient>,
   maxPageSize: number,
 ) {
-  const queryParams: Record<string, string | number> = {};
-  if (params.page) queryParams.pIndex = params.page;
-  queryParams.pSize = Math.min(params.page_size ?? 20, maxPageSize);
+  const english = params.lang === "en";
+  const result = await api.fetchOpenAssembly(english ? "ENPRESS" : "ninnagrlaelvtzfnt", {
+    pIndex: params.page ?? 1,
+    pSize: Math.min(params.page_size ?? 20, maxPageSize),
+  });
 
-  const apiCode = params.lang === "en" ? "ENPRESS" : "ninnagrlaelvtzfnt";
+  const items = result.rows.map((row) => {
+    const body = String(row.CONTENT ?? row.ARTICLE_TEXT ?? "").replace(/\s+/g, " ").trim();
+    return {
+      제목: row.TITLE ?? row.SUBJECT ?? row.ARTICLE_TITLE ?? null,
+      등록일: row.REG_DATE ?? row.WRITE_DATE ?? null,
+      ...(body ? { 내용미리보기: body.length > PRESS_PREVIEW_CHARS ? `${body.slice(0, PRESS_PREVIEW_CHARS)}…` : body } : {}),
+      링크: row.LINK_URL ?? row.URL ?? null,
+    };
+  });
 
-  const result = await api.fetchOpenAssembly(apiCode, queryParams);
-
-  const formatted = result.rows.map((row) => ({
-    제목: row.TITLE ?? row.SUBJECT,
-    등록일: row.REG_DATE ?? row.WRITE_DATE,
-    내용미리보기: row.CONTENT ? String(row.CONTENT).slice(0, 200) : undefined,
-    링크: row.LINK_URL ?? row.URL,
-  }));
-
-  return { total: formatted.length, items: formatted };
+  return { total: result.totalCount, items };
 }
 
 // ---------------------------------------------------------------------------
-// Lawmaking handler (国民참여입법센터)
+// Lawmaking handler (국민참여입법센터)
 // ---------------------------------------------------------------------------
 
 async function handleLawmaking(
@@ -319,8 +293,10 @@ async function handleLawmaking(
   // 목록 조회 모드
   switch (category) {
     case "legislation": {
-      // mode: keyword 있음 → plan / diff 있음 → notice / 없음 → status (govLmSts)
-      const mode = params.keyword ? "plan" : (params.diff !== undefined ? "notice" : "status");
+      // 입법계획 인자(lm_pln_yy·srch_txt·search_knd)가 있으면 plan, diff가 있으면 notice,
+      // 그 밖에는 입법현황(status)이며 keyword는 법령명 검색어로 쓴다
+      const wantsPlan = Boolean(params.lm_pln_yy || params.srch_txt || params.search_knd);
+      const mode = wantsPlan ? "plan" : (params.diff !== undefined ? "notice" : "status");
 
       if (mode === "plan") {
         // 입법계획
@@ -479,9 +455,14 @@ export function registerAssemblyOrgTool(
   // lawmaking 클라이언트는 lazy init — OC 미설정 시 에러를 도구 호출 시점에 발생
   let lawmaking: ReturnType<typeof createLawmakingClient> | undefined;
 
-  server.tool(
-    "assembly_org",
-    "위원회·청원·입법예고·보도자료·입법통합(국민참여입법센터)을 조회합니다. type=committee(위원회), petition(청원), legislation_notice(국회 입법예고), press(보도자료), lawmaking(국민참여입법센터). lawmaking category=legislation(입법현황/계획/예고), admin(행정예고), interpretation(법령해석례), opinion(의견제시사례).",
+  registerAssemblyTool(
+    server,
+    config,
+    {
+      name: "assembly_org",
+      title: "위원회·청원·입법예고·보도자료",
+      description: "위원회·청원·입법예고·보도자료·입법통합(국민참여입법센터)을 조회합니다. type=committee(위원회), petition(청원), legislation_notice(국회 입법예고), press(보도자료), lawmaking(국민참여입법센터). lawmaking category=legislation(입법현황/계획/예고), admin(행정예고), interpretation(법령해석례), opinion(의견제시사례).",
+    },
     {
       type: z.enum(["committee", "petition", "legislation_notice", "press", "lawmaking"]).optional()
         .describe("조회 유형. lawmaking 선택 시 category로 세부 유형 지정"),
@@ -492,7 +473,7 @@ export function registerAssemblyOrgTool(
       include_members: z.boolean().optional()
         .describe("위원회 위원 명단 포함 여부 (committee_name 지정 시)"),
       petition_id: z.string().optional()
-        .describe("청원 ID (상세 조회). 지정 시 type=petition 자동 설정"),
+        .describe("청원 ID(PRC_…) 또는 청원번호 (상세 조회). 지정 시 type=petition 자동 설정"),
       petition_status: z.enum(["pending", "processed", "all"]).optional()
         .describe("청원 상태 필터 (기본: pending)"),
       bill_name: z.string().optional()
@@ -557,23 +538,33 @@ export function registerAssemblyOrgTool(
           if (!lawmaking) {
             lawmaking = createLawmakingClient(config);
           }
+          // 입법센터 API는 페이지 크기를 받지 않아 전체 목록을 준다. 여기서 잘라 낸다.
           const data = await handleLawmaking(params, lawmaking);
+          const pageSize = Math.min(params.page_size ?? 20, maxPageSize);
+          const start = ((params.page ?? 1) - 1) * pageSize;
+          const items = data.items.slice(start, start + pageSize);
           return {
             content: [{
               type: "text" as const,
-              text: JSON.stringify({ type: resolvedType, category: detectLawmakingCategory(params), ...data }),
+              text: JSON.stringify({
+                type: resolvedType,
+                category: detectLawmakingCategory(params),
+                total: data.items.length,
+                returned: items.length,
+                items,
+              }),
             }],
           };
         }
 
-        let data: { total: number; items: readonly Record<string, unknown>[] };
+        let data: object;
 
         switch (resolvedType) {
           case "committee":
             data = await handleCommittee(params, api, maxPageSize);
             break;
           case "petition":
-            data = await handlePetition(params, api, maxPageSize);
+            data = await handlePetition(params, api, config.apiResponse);
             break;
           case "legislation_notice":
             data = await handleLegislation(params, api, maxPageSize);

@@ -10,6 +10,10 @@ import { type AppConfig } from "../../config.js";
 import { createApiClient } from "../../api/client.js";
 import { API_CODES } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
+import { registerAssemblyTool } from "../shared/register.js";
+
+/** 위원 명단은 전체(약 450명)를 받아 위원회로 거른다 */
+const ALL_MEMBERS_FETCH_SIZE = 1000;
 
 export function registerCommitteeDetailTool(
   server: McpServer,
@@ -17,9 +21,14 @@ export function registerCommitteeDetailTool(
 ): void {
   const api = createApiClient(config);
 
-  server.tool(
-    "committee_detail",
-    "위원회 상세정보를 조회합니다. 위원회 현황, 위원 명단을 통합 반환.",
+  registerAssemblyTool(
+    server,
+    config,
+    {
+      name: "committee_detail",
+      title: "위원회 상세·위원 명단",
+      description: "위원회 상세정보를 조회합니다. 위원회 현황, 위원 명단을 통합 반환.",
+    },
     {
       committee_name: z.string().optional().describe("위원회명 (생략 시 전체 목록)"),
       include_members: z.boolean().optional().describe("위원 명단 포함 여부 (committee_name 지정 시 기본: true)"),
@@ -71,7 +80,7 @@ export function registerCommitteeDetailTool(
           // 위원 명단
           if (shouldIncludeMembers) {
             parallelFetches.push(
-              api.fetchOpenAssembly(API_CODES.COMMITTEE_MEMBERS, { pSize }),
+              api.fetchOpenAssembly(API_CODES.COMMITTEE_MEMBERS, { pSize: ALL_MEMBERS_FETCH_SIZE }),
             );
           } else {
             parallelFetches.push(Promise.resolve({ rows: [] }));
@@ -86,14 +95,12 @@ export function registerCommitteeDetailTool(
           const [memberResult, amendmentResult] = await Promise.allSettled(parallelFetches);
 
           if (shouldIncludeMembers && memberResult.status === "fulfilled") {
-            const committeeNames = new Set(
-              committees.map((c) => String(c.COMMITTEE_NAME ?? "")),
-            );
-            const filteredMembers = memberResult.value.rows.filter((row) =>
-              committeeNames.has(String(row.COMMITTEE_NAME ?? "")),
-            );
+            // 위원 명단의 위원회 이름은 DEPT_NM에 있다
+            const committeeNames = new Set(committees.map((c) => String(c.COMMITTEE_NAME ?? "")));
+            const dept = (row: Readonly<Record<string, unknown>>): string => String(row.DEPT_NM ?? row.HR_DEPT_NM ?? "");
+            const filteredMembers = memberResult.value.rows.filter((row) => committeeNames.has(dept(row)));
             members = filteredMembers.map((row) => ({
-              위원회: row.COMMITTEE_NAME,
+              위원회: dept(row),
               이름: row.HG_NM,
               정당: row.POLY_NM,
               선거구: row.ORIG_NM,
@@ -105,13 +112,16 @@ export function registerCommitteeDetailTool(
             amendmentTargets = amendmentResult.value.rows;
           }
         } else if (shouldIncludeMembers && committees.length > 0) {
-          const memberParams: Record<string, string | number> = { pSize };
+          const memberParams: Record<string, string | number> = { pSize: ALL_MEMBERS_FETCH_SIZE };
           const memberResult = await api.fetchOpenAssembly(
             API_CODES.COMMITTEE_MEMBERS,
             memberParams,
           );
-          members = memberResult.rows.map((row) => ({
-            위원회: row.COMMITTEE_NAME,
+          // 위원 명단의 위원회 이름은 DEPT_NM에 있다. 찾은 위원회의 위원만 남긴다.
+          const wanted = new Set(committees.map((c) => String(c.COMMITTEE_NAME ?? "")));
+          const deptOf = (row: Readonly<Record<string, unknown>>): string => String(row.DEPT_NM ?? row.HR_DEPT_NM ?? "");
+          members = memberResult.rows.filter((row) => wanted.has(deptOf(row))).map((row) => ({
+            위원회: deptOf(row),
             이름: row.HG_NM,
             정당: row.POLY_NM,
             선거구: row.ORIG_NM,

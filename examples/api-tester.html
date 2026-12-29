@@ -500,7 +500,7 @@
 <body>
   <header>
     <h1>국회 API 테스터</h1>
-    <span class="badge">assembly-api-mcp v0.2.0</span>
+    <span class="badge">assembly-api-mcp</span>
     <div class="tab-bar">
       <button class="active" data-tab="tools">도구 테스트</button>
       <button data-tab="discover">전체 API 검색</button>
@@ -516,13 +516,13 @@
       <div class="config-section">
         <h2>API 인증키</h2>
         <label>열린국회정보 KEY</label>
-        <input type="text" id="apiKey" value="sample" placeholder="인증키 입력 (기본: sample)">
+        <input type="text" id="apiKey" value="" placeholder="인증키 (선택)">
         <div style="margin-top:0.5rem; font-size:0.7rem; color:var(--muted)">
-          sample = 테스트 키 (최대 10건)
+          비워 두면 호출당 5건만 조회됩니다
         </div>
       </div>
 
-      <div class="category-label">Lite 프로필 (7개 도구)</div>
+      <div class="category-label">기본 조회</div>
       <ul class="api-list" id="apiList">
         <li data-tool="search_members" class="active">
           <span class="icon">👤</span> 의원 검색+상세
@@ -538,7 +538,7 @@
         </li>
       </ul>
 
-      <div class="category-label">체인 도구</div>
+      <div class="category-label">묶음 조회</div>
       <ul class="api-list">
         <li data-tool="analyze_legislator"><span class="icon">📊</span> 의원 종합분석</li>
         <li data-tool="track_legislation"><span class="icon">🔎</span> 법안 추적</li>
@@ -565,7 +565,7 @@
           <div class="icon">🏛️</div>
           <h3>국회 API 테스터</h3>
           <p>왼쪽에서 API를 선택하고 [실행]을 클릭하세요. <kbd>Ctrl+Enter</kbd></p>
-          <p style="margin-top:0.5rem; font-size:0.8rem">sample 키로 최대 10건까지 조회할 수 있습니다.</p>
+          <p style="margin-top:0.5rem; font-size:0.8rem">인증키 없이는 호출당 5건까지 조회할 수 있습니다.</p>
         </div>
       </div>
     </div>
@@ -594,18 +594,18 @@
       </div>
 
       <div id="discoverStats" style="font-size:0.75rem; color:var(--muted); padding:0 0.75rem">
-        276개 API 중에서 키워드로 검색할 수 있습니다.
+        키워드로 API를 검색합니다. 전체 목록을 보려면 인증키가 필요합니다.
       </div>
     </div>
 
     <div class="main">
       <div class="toolbar">
-        <h3 id="discoverTitle">전체 API 검색 (276개)</h3>
+        <h3 id="discoverTitle">전체 API 검색</h3>
       </div>
       <div class="results" id="discoverResults">
         <div class="empty-state">
           <div class="icon">🔍</div>
-          <h3>276개 국회 API 검색</h3>
+          <h3>국회 API 검색</h3>
           <p>키워드를 입력하면 관련 API를 찾아줍니다.</p>
           <p style="margin-top:0.5rem; font-size:0.8rem">API를 클릭하면 바로 호출할 수 있습니다.</p>
         </div>
@@ -726,10 +726,10 @@
       },
       search_records_schedule: {
         title: "일정 조회",
-        description: "search_records(type=schedule) — 국회 일정 통합 조회",
+        description: "국회 일정 통합 조회 (assembly_session type=schedule)",
         apiCode: "ALLSCHEDULE",
         params: [
-          { key: "SCH_DT", label: "일자 (YYYYMMDD)", type: "text", placeholder: "20260404" },
+          { key: "SCH_DT", label: "일자 (YYYY-MM-DD 또는 YYYY-MM)", type: "text", placeholder: "2026-04-04" },
           { key: "CMIT_NM", label: "위원회명", type: "text", placeholder: "예: 법제사법위원회" },
         ],
         columns: ["SCH_KIND", "SCH_DT", "SCH_TM", "CMIT_NM", "SCH_CN", "EV_PLC"],
@@ -737,22 +737,22 @@
       },
       search_records_votes: {
         title: "표결 조회",
-        description: "search_records(type=votes) — 의안별 의원 표결 내역",
-        apiCode: "ncocpgfiaoituanbr",
+        description: "의안별 의원 표결 내역 (assembly_session type=vote)",
+        apiCode: "nojepdqqaweusdfbi",
         params: [
           { key: "BILL_ID", label: "의안 ID", type: "text", required: true, placeholder: "PRC_..." },
-          { key: "AGE", label: "대수", type: "number", placeholder: "22" },
+          { key: "AGE", label: "대수", type: "number", required: true, placeholder: "22" },
         ],
-        columns: ["BILL_NAME", "HG_NM", "POLY_NM", "VOTE_RESULT"],
-        columnLabels: { BILL_NAME: "의안명", HG_NM: "의원명", POLY_NM: "정당", VOTE_RESULT: "투표결과" },
+        columns: ["BILL_NAME", "HG_NM", "POLY_NM", "RESULT_VOTE_MOD"],
+        columnLabels: { BILL_NAME: "의안명", HG_NM: "의원명", POLY_NM: "정당", RESULT_VOTE_MOD: "투표결과" },
       },
 
       // ── Lite 체인 도구 ──────────────────────────────────
       analyze_legislator: {
         title: "의원 종합분석",
-        description: "analyze_legislator — 인적사항+발의법안+표결을 한 번에",
+        description: "인적사항+발의법안+최근 표결 안건을 한 번에",
         isChain: true,
-        chainApis: ["nwvrqwxyaytdsfvhu", "nzmimeepazxkubdpn", "nwbpacrgavhjryiph"],
+        chainApis: ["nwvrqwxyaytdsfvhu", "nzmimeepazxkubdpn", "ncocpgfiaoituanbr"],
         params: [
           { key: "HG_NM", label: "의원 이름", type: "text", required: true, placeholder: "예: 고민정" },
           { key: "AGE", label: "대수", type: "number", placeholder: "22" },
@@ -883,7 +883,7 @@
     }
 
     function getApiKey() {
-      return document.getElementById("apiKey").value || "sample";
+      return document.getElementById("apiKey").value.trim();
     }
 
     async function callApi(apiCode, params) {
@@ -892,7 +892,7 @@
       const queryEntries = Object.entries(allParams)
         .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
         .join("&");
-      const url = `https://open.assembly.go.kr/portal/openapi/${apiCode}?${queryEntries}&KEY=${apiKey}`;
+      const url = `https://open.assembly.go.kr/portal/openapi/${apiCode}?${queryEntries}${apiKey ? `&KEY=${encodeURIComponent(apiKey)}` : ""}`;
 
       const response = await fetch(url);
       const text = await response.text();
@@ -917,7 +917,7 @@
         const result = headPart[1]?.RESULT;
         if (result) { resultCode = result.CODE; resultMessage = result.MESSAGE; }
       }
-      return { totalCount, rows, resultCode, resultMessage, url: url ? url.replace(apiKey || "", "***") : "" };
+      return { totalCount, rows, resultCode, resultMessage, url: url ? (apiKey ? url.replace(encodeURIComponent(apiKey), "***") : url) : "" };
     }
 
     async function executeQuery() {
@@ -993,7 +993,7 @@
       // 2. 발의법안 + 표결 병렬 조회
       const [billsResult, votesResult] = await Promise.all([
         callApi("nzmimeepazxkubdpn", { AGE: age, PROPOSER: name, pSize: 10 }),
-        callApi("nwbpacrgavhjryiph", { AGE: age, pSize: 10 }),
+        callApi("ncocpgfiaoituanbr", { AGE: age, pSize: 10 }),
       ]);
 
       const m = memberResult.rows[0];
@@ -1007,9 +1007,9 @@
           ? billsResult.rows.map(r => `  - [${r.BILL_NO}] ${r.BILL_NAME} (${r.PROC_RESULT || "계류"})`)
           : ["  (발의 법안 없음)"]),
         ``,
-        `■ 본회의 표결 현황 (제${age}대, 총 ${votesResult.totalCount}건)`,
+        `■ 최근 본회의 표결 안건 (제${age}대, 총 ${votesResult.totalCount}건)`,
         ...(votesResult.rows.length > 0
-          ? votesResult.rows.map(r => `  - [${r.BILL_NO}] ${r.BILL_NM || r.BILL_NAME} (${r.RESULT || r.PROC_RESULT || ""})`)
+          ? votesResult.rows.map(r => `  - [${r.BILL_NO}] ${r.BILL_NM || r.BILL_NAME} (${r.PROC_RESULT_CD || ""})`)
           : ["  (표결 정보 없음)"]),
       ];
 
@@ -1154,7 +1154,7 @@
       const resultsEl = document.getElementById("discoverResults");
       const titleEl = document.getElementById("discoverTitle");
 
-      resultsEl.innerHTML = `<div class="status-bar"><span class="status-dot loading"></span><span>276개 API 검색 중...</span></div>`;
+      resultsEl.innerHTML = `<div class="status-bar"><span class="status-dot loading"></span><span>API 검색 중...</span></div>`;
 
       try {
         const result = await callApi("OPENSRVAPI", { pSize: 300 });
@@ -1231,7 +1231,7 @@
         resultsEl.innerHTML = `
           <div class="status-bar"><span class="status-dot error"></span><span>${infName} — 호출 실패</span></div>
           <pre class="result-json" style="color:var(--error)">${escapeHtml(err.message)}</pre>
-          <p style="margin-top:1rem; font-size:0.8rem; color:var(--muted)">INF_ID가 실제 API 코드와 다를 수 있습니다. 열린국회정보 포털에서 실제 코드를 확인하세요.</p>
+          <p style="margin-top:1rem; font-size:0.8rem; color:var(--muted)">목록의 INF_ID는 호출 코드가 아니어서 실패할 수 있습니다. MCP의 discover_apis 도구로 실제 api_code를 확인하세요.</p>
           <button class="btn btn-secondary" style="margin-top:0.5rem" onclick="discoverApis()">← 검색 목록으로</button>`;
       }
     }

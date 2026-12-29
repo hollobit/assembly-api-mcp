@@ -1,7 +1,7 @@
 /**
  * nabo.go.kr REST API 클라이언트
  *
- *国会예산정책처(NABO) nabo.go.kr의 3개 API:
+ *국회예산정책처(NABO) nabo.go.kr의 3개 API:
  * - /api/v1/report.do       — 보고서 자료 검색
  * - /api/v1/periodical.do   — 정기간행물
  * - /api/v1/recruitments.do — 채용정보
@@ -16,6 +16,7 @@ import { mcpLogger } from "./mcp-logger.js";
 
 // fast-xml-parser for XML responses
 import { XMLParser } from "fast-xml-parser";
+import { USER_AGENT } from "../version.js";
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -102,13 +103,14 @@ export function createNaboClient(config: AppConfig) {
       .join("&");
     const url = `${API_BASE_URLS.nabo}${endpoint}?${entries}`;
 
-    mcpLogger.log("debug", "nabo", `API 호출: ${endpoint}?${entries.slice(0, 80)}…`);
+    // 인증키가 로그에 남지 않도록 키를 뺀 인자만 기록한다
+    mcpLogger.log("debug", "nabo", `API 호출: ${endpoint} ${JSON.stringify(params)}`);
 
     let response: Response;
     try {
       response = await fetch(url, {
         headers: {
-          "User-Agent": "assembly-api-mcp/0.7.0",
+          "User-Agent": USER_AGENT,
         },
       });
     } catch (err: unknown) {
@@ -132,7 +134,7 @@ export function createNaboClient(config: AppConfig) {
       parsed = parser.parse(text) as NaboListResponse;
     }
 
-    // エラーコード応答チェック
+    // 오류 코드 응답 확인
     const errCode = (parsed as unknown as Record<string, unknown>).RESULT as string | undefined;
     if (errCode && errCode !== "INFO-000") {
       const ERROR_MESSAGES: Record<string, string> = {
@@ -148,7 +150,7 @@ export function createNaboClient(config: AppConfig) {
   }
 
   /**
-   * NABO API 응답을 표준形式に変換
+   * NABO API 응답을 표준 형식으로 변환
    */
   function normalizeResponse(raw: NaboListResponse): NaboApiResult {
     const page = parseInt(String(raw.page ?? "1"), 10);

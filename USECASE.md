@@ -6,20 +6,21 @@
 
 ## 도구 범례
 
-> v0.5.0 — 도메인 엔티티 기반 통합 도구. 271개 API 코드 발굴, 107개 전용 도구 통합.
+> v1.0.0 기준. 인증키 없이도 쓸 수 있지만 체험 모드에서는 호출당 5건만 조회되므로, 목록을 모아 집계하는 질문에는 무료 인증키가 필요합니다.
 
 | 도구 | 모드 | 설명 | v0.3 대응 |
 |------|------|------|----------|
-| `assembly_member` | Lite/Full | 의원 검색+분석 (이름 1건 자동 상세+발의+표결) | search_members + analyze_legislator |
-| `assembly_bill` | Lite/Full | 의안 검색+추적+통계 (keywords 추적, mode=stats 통계) | search_bills + track_legislation |
+| `assembly_member` | Lite/Full | 의원 검색+분석 (1명이면 인적사항, analyze=true면 발의법안·최근 표결·경력까지) | search_members + analyze_legislator |
+| `assembly_bill` | Lite/Full | 의안 검색+상세+추적+통계 (keyword 검색, bill_id 상세, keywords 추적, mode=stats 통계) | search_bills + track_legislation |
 | `assembly_session` | Lite/Full | 일정+회의록+표결 (type=schedule/meeting/vote) | get_schedule + search_meetings + get_votes |
-| `assembly_org` | Lite/Full | 위원회+청원+입법예고 (type=committee/petition/legislation_notice) | get_committees + search_petitions + get_legislation_notices |
-| `discover_apis` | Lite/Full | 276개 API 카탈로그 탐색 | (변경 없음) |
+| `assembly_org` | Lite/Full | 위원회+청원+입법예고+보도자료+국민참여입법센터 (type=committee/petition/legislation_notice/press/lawmaking) | get_committees + search_petitions + get_legislation_notices |
+| `discover_apis` | Lite/Full | 내장 카탈로그(281개 API) 탐색 | (변경 없음) |
 | `query_assembly` | Lite/Full | API 코드로 직접 호출 (범용) | (변경 없음) |
-| `bill_detail` | Full | 의안 심층 (상세+심사+이력+제안자+회의) | get_bill_detail + get_bill_review + get_bill_history + get_bill_proposers |
-| `committee_detail` | Full | 위원회 심층 (현황+위원명단) | get_committees (확장) |
-| `petition_detail` | Full | 청원 심층 (목록+상세) | search_petitions (확장) |
-| `research_data` | Full | 연구자료 통합 (도서관+입법조사처+예산정책처) | search_library + search_research_reports + get_budget_analysis |
+| `bill_detail` | Full | 의안 심층 (상세+심사경과+제안자+회의+회의록+표결+예결산 심사) | get_bill_detail + get_bill_review + get_bill_history + get_bill_proposers |
+| `committee_detail` | Full | 위원회 심층 (현황+개정대상 법률) | get_committees (확장) |
+| `petition_detail` | Full | 청원 심층 (목록+상세+통계) | search_petitions (확장) |
+| `research_data` | Full | 연구자료 제목 검색 (도서관+입법조사처+예산정책처+국회사무처 발간물+미래연구원) | search_library + search_research_reports + get_budget_analysis |
+| `get_nabo` | Full | 국회예산정책처 보고서·정기간행물·채용정보 (NABO 키 필요) | (v0.7 신규) |
 
 ---
 
@@ -87,14 +88,14 @@
 | # | 질문 | 도구 | 설명 |
 |---|------|------|------|
 | 31 | "22대 국회에서 가결된 법안 표결 결과 보여줘" | `assembly_session` | 전체 표결 목록 조회, 가결 건만 필터링 |
-| 32 | "예산안 표결에서 찬성/반대 비율이 어떻게 됐어?" | `assembly_session` | 특정 예산안 bill_id로 상세 표결 결과 조회 |
+| 32 | "예산안 표결에서 찬성/반대 비율이 어떻게 됐어?" | `assembly_session` | vote_type="예산안"으로 목록을 찾고 bill_id로 찬반 집계 조회 |
 | 33 | "본회의 표결에서 여야 간 가장 첨예하게 갈린 법안은?" | `assembly_session` | 전체 표결에서 찬성-반대 비율 차이가 적은 건 추출 |
-| 34 | "한동훈 의원은 최근 표결에서 어떻게 투표했어?" | `assembly_member` | 의원 종합분석의 표결 참여 내역 확인 |
-| 35 | "국민의힘 의원 중 당론과 다르게 투표한 사례 있어?" | `assembly_session` + `assembly_member` | 표결 상세에서 정당별 이탈표 분석 |
+| 34 | "한동훈 의원은 최근 표결에서 어떻게 투표했어?" | `assembly_member` | analyze=true로 최근 표결 안건에서 본인 표결 확인 |
+| 35 | "국민의힘 의원 중 당론과 다르게 투표한 사례 있어?" | `assembly_session` + `assembly_member` | bill_id로 조회한 정당별 집계와 반대·기권 명단으로 이탈표 확인 |
 | 36 | "22대 국회 표결 불참률이 가장 높은 의원은?" | `assembly_session` + `assembly_member` | 전체 표결 데이터에서 불참 횟수 집계, 의원별 순위 |
 | 37 | "교육위원회 소관 법안의 본회의 표결 결과 정리해줘" | `assembly_session` + `assembly_bill` | 교육 관련 법안 ID 확보 후 표결 결과 일괄 조회 |
 | 38 | "무기명 표결로 처리된 안건 목록 보여줘" | `assembly_session` | 전체 표결에서 무기명 표결 건 필터링 |
-| 39 | "탄핵소추안 표결 결과 상세히 알려줘" | `assembly_session` | 해당 안건 bill_id로 의원별 찬반 상세 조회 |
+| 39 | "탄핵소추안 표결 결과 상세히 알려줘" | `assembly_session` | 해당 안건 bill_id로 찬반 집계와 정당별·의원별 표결 조회 |
 | 40 | "최근 한 달간 본회의 표결 전체 요약해줘" | `assembly_session` + `assembly_session` | 기간별 표결 목록 + 일정 대조로 종합 요약 |
 
 ---
@@ -105,16 +106,16 @@
 
 | # | 질문 | 도구 | 설명 |
 |---|------|------|------|
-| 41 | "이번 주 국회 일정 전체 보여줘" | `assembly_session` | 금주 날짜 범위로 일정 조회 |
-| 42 | "내일 열리는 위원회 회의 목록 알려줘" | `assembly_session` | 내일 날짜 + 위원회 카테고리로 일정 검색 |
+| 41 | "이번 주 국회 일정 전체 보여줘" | `assembly_session` | type="schedule", date_from="이번주"로 일정 조회 |
+| 42 | "내일 열리는 위원회 회의 목록 알려줘" | `assembly_session` | type="schedule", date_from="내일"로 일정 검색 |
 | 43 | "국정감사 일정 전체 정리해줘" | `assembly_session` + `assembly_session` | 국감 키워드로 일정 조회 + 회의 목록 확인 |
 | 44 | "법제사법위원회 최근 회의록 보여줘" | `assembly_session` | committee="법제사법위원회"로 회의록 검색 |
-| 45 | "본회의에서 AI 관련 논의가 있었던 회의록 찾아줘" | `assembly_session` | type="본회의" + keyword="인공지능"으로 검색 |
-| 46 | "인사청문회 일정과 대상자 목록 알려줘" | `assembly_session` | type="인사청문회"로 회의 검색, 대상자 정보 추출 |
+| 45 | "본회의에서 AI 관련 논의가 있었던 회의록 찾아줘" | `assembly_session` | meeting_type="본회의" + keyword="인공지능"으로 검색 |
+| 46 | "인사청문회 일정과 대상자 목록 알려줘" | `assembly_session` | meeting_type="인사청문"으로 후보자·처리현황 조회 |
 | 47 | "예산결산특별위원회 회의가 이번 달에 몇 번 열렸어?" | `assembly_session` + `assembly_session` | 해당 위원회 월별 회의 건수 집계 |
-| 48 | "지난 정기국회 기간 중 본회의는 총 몇 회 열렸어?" | `assembly_session` | type="본회의" + 기간 필터로 건수 조회 |
+| 48 | "지난 정기국회 기간 중 본회의는 총 몇 회 열렸어?" | `assembly_session` | meeting_type="본회의" + date_from(YYYY-MM)으로 월별 조회 |
 | 49 | "소위원회에서 통과된 안건 중 전체회의 미상정 건은?" | `assembly_session` + `assembly_bill` | 소위 회의록에서 의결 안건 추출 후 상태 교차 확인 |
-| 50 | "공청회가 최근에 열린 주제 목록 보여줘" | `assembly_session` | type="공청회"로 최근 회의 목록 조회, 주제별 정리 |
+| 50 | "공청회가 최근에 열린 주제 목록 보여줘" | `assembly_session` | meeting_type="공청회"로 최근 회의 목록 조회, 주제별 정리 |
 
 ---
 
@@ -131,7 +132,7 @@
 | 55 | "정보위원회 회의 개최 빈도는 어느 정도야?" | `assembly_session` + `assembly_org` | 정보위 회의록 건수로 개최 빈도 분석 |
 | 56 | "각 상임위별 계류 법안 수 비교해줘" | `assembly_org` + `assembly_bill` | 위원회별 pending 법안 건수 집계·비교 |
 | 57 | "여성가족위원회에서 올해 논의한 주요 안건은?" | `assembly_session` + `assembly_bill` | 위원회 회의록 + 관련 법안 목록 교차 확인 |
-| 58 | "국토교통위원회 법안심사소위원회 활동 현황 알려줘" | `assembly_session` | type="소위원회" + committee="국토교통위"로 검색 |
+| 58 | "국토교통위원회 법안심사소위원회 활동 현황 알려줘" | `assembly_session` | meeting_type="소위원회" + committee="국토위"로 검색 |
 | 59 | "22대 국회에서 새로 신설된 특별위원회가 있어?" | `assembly_org` | 위원회 목록에서 22대 신설 특위 필터링 |
 | 60 | "행정안전위원회 위원 중 재선 이상 의원 비율은?" | `assembly_member` + `assembly_org` | 위원 명단 조회 후 당선횟수 기준 분석 |
 
@@ -143,7 +144,7 @@
 
 | # | 질문 | 도구 | 설명 |
 |---|------|------|------|
-| 61 | "김의겸 의원의 22대 국회 활동 종합 리포트 만들어줘" | `assembly_member` | 인적사항+발의법안+표결 참여 종합 분석 |
+| 61 | "김의겸 의원의 22대 국회 활동 종합 리포트 만들어줘" | `assembly_member` | analyze=true로 인적사항+발의법안+최근 표결+경력 종합 분석 |
 | 62 | "22대 국회에서 법안 발의 건수 상위 10명은?" | `assembly_member` + `assembly_member` | 의원별 발의 건수 집계 후 순위 산출 |
 | 63 | "우원식 국회의장의 본회의 주재 현황 알려줘" | `assembly_member` + `assembly_session` | 의장 정보 + 본회의 회의록 교차 분석 |
 | 64 | "초선 의원 중 입법 활동이 가장 활발한 의원은?" | `assembly_member` + `assembly_member` | 초선 필터 후 발의 건수 비교 분석 |
@@ -167,7 +168,7 @@
 | 73 | "교육기본법 개정안의 심사 경과 상세히 알려줘" | `bill_detail` + `bill_detail` | 심사 정보 + 처리 이력 결합으로 상세 경과 |
 | 74 | "법안이 발의에서 본회의 통과까지 평균 얼마나 걸려?" | `assembly_bill` + `bill_detail` | 처리 완료 법안들의 소요 기간 평균 산출 |
 | 75 | "위원회 대안으로 폐기된 법안 사례 알려줘" | `assembly_bill` + `bill_detail` | 대안반영폐기 법안 검색 후 심사 과정 확인 |
-| 76 | "이번 회기에 철회된 법안이 있어?" | `assembly_bill` | 상태="철회"로 검색 |
+| 76 | "이번 회기에 철회된 법안이 있어?" | `assembly_bill` | status="processed"로 조회한 뒤 처리상태가 철회인 건 확인 |
 | 77 | "정부 제출 법안과 의원 발의 법안의 가결률 비교해줘" | `assembly_bill` + `bill_detail` | 제안주체별 가결률 산출·비교 |
 | 78 | "수정안이 가결된 최근 본회의 사례 알려줘" | `assembly_session` + `bill_detail` | 수정안 표결 건 검색 후 상세 확인 |
 | 79 | "법사위에서 체계·자구 심사 중인 법안 현황은?" | `assembly_bill` + `bill_detail` | 법사위 계류 법안 중 체계자구심사 단계 필터 |
@@ -190,7 +191,7 @@
 | 87 | "최근 만료된 청원 중 동의 수가 아쉽게 부족했던 건?" | `assembly_org` | 만료 청원 중 동의 수 상위 건 조회 |
 | 88 | "동물보호 관련 청원과 법안을 함께 정리해줘" | `assembly_org` + `assembly_bill` | 동물보호 키워드로 청원+법안 통합 검색 |
 | 89 | "역대 국민동의청원 중 가장 많은 동의를 받은 건?" | `assembly_org` | 동의 수 기준 내림차순 정렬, 최다 동의 건 확인 |
-| 90 | "국민청원 제도의 현황을 데이터로 요약해줘" | `assembly_org` + `discover_apis` | 청원 통계 데이터 조회 + API 탐색으로 종합 요약 |
+| 90 | "국민청원 제도의 현황을 데이터로 요약해줘" | `petition_detail` | mode="stats"로 위원회별 접수·채택·폐기·계류 건수 조회 |
 
 ---
 
@@ -206,7 +207,7 @@
 | 94 | "국회도서관에서 '탄소중립' 관련 자료 검색해줘" | `research_data` | keyword="탄소중립"으로 국회도서관 자료 검색 |
 | 95 | "의안 통계 API가 있는지 확인하고, 22대 국회 의안 현황 통계 가져와" | `discover_apis` + `query_assembly` | API 카탈로그에서 의안통계 API 탐색 후 직접 호출 |
 | 96 | "위원회 위원 변경 이력을 확인할 수 있는 API가 있어?" | `discover_apis` + `query_assembly` | 위원회 위원 관련 API 탐색 후 변경이력 데이터 호출 |
-| 97 | "국회의원 해외출장 정보를 조회할 수 있어?" | `discover_apis` + `query_assembly` | 276개 API 중 해외출장 관련 API 탐색 후 데이터 조회 |
+| 97 | "국회의원 해외출장 정보를 조회할 수 있어?" | `discover_apis` + `query_assembly` | API 카탈로그에서 해외출장 관련 API 탐색 후 데이터 조회 |
 | 98 | "의원 세비(세비) 및 수당 관련 데이터 API 찾아서 조회해줘" | `discover_apis` + `query_assembly` | 세비/수당 관련 API 카탈로그 탐색 + 직접 호출 |
 | 99 | "국회 회의에서 특정 단어가 얼마나 자주 언급되는지 분석해줘 (예: '민생')" | `discover_apis` + `query_assembly` + `assembly_session` | 발언 관련 API 탐색 + 회의록 검색으로 빈도 분석 |
 | 100 | "여야 의원들의 입법 활동을 비교 분석하고, 국회 연구보고서에서 관련 평가 자료도 찾아줘" | `assembly_member` + `assembly_member` + `research_data` | 정당별 의원 분석 + 연구보고서 교차 검색으로 종합 비교 |
@@ -217,6 +218,7 @@
 
 1. **단순 질문은 도구 1개로 충분합니다.** "OO 의원 정보 알려줘"처럼 직관적으로 물어보세요.
 2. **복합 분석은 AI가 알아서 여러 도구를 조합합니다.** "OO 의원의 발의 법안과 표결 성향을 비교 분석해줘"처럼 자연스럽게 요청하세요.
-3. **discover_apis로 276개 API를 탐색**하면, 기본 도구로 커버되지 않는 데이터도 query_assembly를 통해 직접 조회할 수 있습니다.
+3. **discover_apis로 281개 API를 탐색**하면, 기본 도구로 커버되지 않는 데이터도 query_assembly를 통해 직접 조회할 수 있습니다. 필요한 인자도 함께 알려 줍니다.
 4. **Full 모드를 사용하면** 의안 상세, 심사 정보, 청원, 예산, 연구보고서 등 추가 도구를 활용할 수 있습니다.
 5. **시기를 특정하면 더 정확합니다.** "22대 국회", "이번 정기국회", "최근 3개월" 등 기간을 명시하세요.
+6. **응답의 `status`를 보고 판단합니다.** `NOT_FOUND`는 자료가 없다는 뜻이고, `LIMITED`는 체험 모드라 일부만 받았다는 뜻입니다. 오류 코드는 조회하지 못했다는 뜻이므로 "없다"는 답으로 받아들이면 안 됩니다.

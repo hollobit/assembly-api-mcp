@@ -14,45 +14,30 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { type AppConfig, overrideConfigFromParams } from "./config.js";
+import { type AppConfig, hasAssemblyKey, overrideConfigFromParams } from "./config.js";
 import { handleRestRequest } from "./openapi/router.js";
 import { getLandingPageHtml } from "./pages/landing.js";
 import { createApiClient } from "./api/client.js";
 import { mcpLogger } from "./api/mcp-logger.js";
-import { registerLiteTools } from "./tools/lite/index.js";
-import { registerBillDetailTool } from "./tools/full/bill-detail.js";
-import { registerCommitteeDetailTool } from "./tools/full/committee-detail.js";
-import { registerPetitionDetailTool } from "./tools/full/petition-detail.js";
-import { registerResearchDataTool } from "./tools/full/research-data.js";
-import { registerNaboTools } from "./tools/nabo.js";
 import { registerResources } from "./resources/static-data.js";
 import { registerPrompts } from "./prompts/templates.js";
+import { VERSION } from "./version.js";
+import { parseSessionParams } from "./request-params.js";
+import { registerAllTools } from "./tools/register-all.js";
+import { buildInstructions } from "./instructions.js";
 
 // ---------------------------------------------------------------------------
 // MCP Server factory (transport-agnostic)
 // ---------------------------------------------------------------------------
 
 function buildMcpServer(config: AppConfig): McpServer {
-  const server = new McpServer({
-    name: "assembly-api-mcp",
-    version: "0.7.0",
-  });
+  const server = new McpServer(
+    { name: "assembly-api-mcp", version: VERSION },
+    { instructions: buildInstructions(config.profile) },
+  );
 
-  // 도구 등록 — 프로필에 따라 분기
-  if (config.profile === "full") {
-    // Lite 도구 6개 먼저 등록
-    registerLiteTools(server, config);
-
-    // Full 전용 심층 도구 5개 추가 (총 11개)
-    registerBillDetailTool(server, config);      // bill_detail (상세+심사+이력+제안자+회의)
-    registerCommitteeDetailTool(server, config);  // committee_detail (위원회+위원명단)
-    registerPetitionDetailTool(server, config);   // petition_detail (청원 상세)
-    registerResearchDataTool(server, config);     // research_data (도서관+조사처+예산처)
-    registerNaboTools(server, config);          // get_nabo (nabo.go.kr 보고서/정기간행물/채용)
-  } else {
-    // Lite 프로필 (기본): 6개 도구
-    registerLiteTools(server, config);
-  }
+  // 도구 등록 — Lite 6개, Full이면 5개 추가
+  registerAllTools(server, config);
 
   // MCP Logging 연결 — 도구/모니터 로그가 클라이언트에 전달됨
   mcpLogger.attach((params) => server.sendLoggingMessage(params));
@@ -180,7 +165,7 @@ async function startHttpTransport(config: AppConfig): Promise<McpServer> {
   });
 
   // 캐시 Warm-up + 주기 갱신 (백그라운드, 실패해도 서버 가동에 영향 없음)
-  if (config.apiKeys.assemblyApiKey && config.apiKeys.assemblyApiKey !== "sample") {
+  if (hasAssemblyKey(config)) {
     const warmClient = createApiClient(config);
     void warmClient.warmUp();
     warmClient.startPeriodicRefresh(); // 30분마다 정적 API 리프레시
@@ -209,16 +194,6 @@ async function startHttpTransport(config: AppConfig): Promise<McpServer> {
   return buildMcpServer(config);
 }
 
-function parseQueryParams(url: string): { key?: string; profile?: string } {
-  const idx = url.indexOf("?");
-  if (idx === -1) return {};
-  const searchParams = new URLSearchParams(url.slice(idx + 1));
-  return {
-    key: searchParams.get("key") ?? undefined,
-    profile: searchParams.get("profile") ?? undefined,
-  };
-}
-
 async function handleMcpRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -237,14 +212,17 @@ async function handleMcpRequest(
 
   // New session — only allowed via POST (initialization) or when no session ID
   if (!sessionId && req.method === "POST") {
-    // 세션 수 제한 (메모리 보호)
+    // 세션 수 제한 (메모리 보호): 가득 차면 가장 오래 쓰지 않은 세션을 닫아 자리를 만든다.
+    // 새 접속을 거절하면 초기화 요청만 반복해도 서비스 전체를 막을 수 있다.
     if (sessions.size >= MAX_SESSIONS) {
-      res.writeHead(503, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Too many active sessions. Try again later." }));
-      return;
+      const oldest = [...sessions.entries()].sort(([, a], [, b]) => a.lastUsed - b.lastUsed)[0];
+      if (oldest) {
+        sessions.delete(oldest[0]);
+        void oldest[1].transport.close().catch(() => undefined);
+      }
     }
     // URL 쿼리 파라미터로 세션별 config 생성 (key, profile)
-    const params = parseQueryParams(req.url ?? "");
+    const params = parseSessionParams(req);
     const sessionConfig = overrideConfigFromParams(config, params);
 
     const newTransport = new StreamableHTTPServerTransport({
@@ -279,9 +257,9 @@ async function handleMcpRequest(
     return;
   }
 
-  // Invalid or expired session
-  res.writeHead(400, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ error: "Invalid or expired session" }));
+  // 모르는 세션 ID는 404 (MCP 규격: 클라이언트가 새로 초기화한다). 세션 ID 없이 온 비초기화 요청은 400.
+  res.writeHead(sessionId ? 404 : 400, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ error: sessionId ? "Session not found. Re-initialize." : "Missing session ID" }));
 }
 
 // ---------------------------------------------------------------------------

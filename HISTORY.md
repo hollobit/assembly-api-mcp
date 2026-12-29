@@ -1,4 +1,4 @@
-# HISTORY.md —国会 API MCP 서버 (assembly-api-mcp)
+# HISTORY.md — 국회 API MCP 서버 (assembly-api-mcp)
 
 ---
 
@@ -45,8 +45,8 @@ assembly_org(type="lawmaking", category="opinion")     // 의견제시사례
 | 항목 | v0.5.0 | v0.6.0 | 변화 |
 |------|--------|--------|------|
 | API 코드 등록 | 271 | **279** | +8 |
-| API 소스 |国会 1개 | **国会+lawmaking 2개** | +1 |
-| 커버 범위 |国会 276개 | **284개** | +8 |
+| API 소스 | 국회 1개 | **국회+lawmaking 2개** | +1 |
+| 커버 범위 | 국회 276개 | **284개** | +8 |
 | 토큰 소비 (Lite) | ~2,800 | **~2,880** | +80 |
 
 ---
@@ -179,7 +179,7 @@ MCP 생태계 리서치 + AI 에이전트/사용자 관점 토론을 통해 최�
 
 ### 진행 경과
 
-1. **프로젝트 기획** —国会 API 276개 조사, MCP 서버 설계, Plans.md 생성
+1. **프로젝트 기획** — 국회 API 276개 조사, MCP 서버 설계, Plans.md 생성
 2. **Phase 1** (Lead 직접) — 스캐폴딩, API 클라이언트, 인증키 관리, 에러 처리, vitest
 3. **Phase 2~5** (4 Worker 병렬) — 핵심 도구 14개, Resource, Prompt, 캐싱, HTTP Transport
 4. **Phase 6** — 276개 API 메타 조사, 17개 작동 코드 식별, CLI 11커맨드, HTML 테스터
@@ -187,7 +187,7 @@ MCP 생태계 리서치 + AI 에이전트/사용자 관점 토론을 통해 최�
 
 ### 주요 발견
 
-1. **AGE 파라미터 필수**: 대부분国会 API는 `AGE`(대수) 없이 호출 시 0건 반환
+1. **AGE 파라미터 필수**: 대부분 국회 API는 `AGE`(대수) 없이 호출 시 0건 반환
 2. **INF_ID ≠ API 코드**: 메타 API의 `INF_ID`는 레지스트리 식별자이며 실제 엔드포인트 코드와 다름
 3. **코드 발견 방법**: OPENSRVAPI → `downloadOpenApiSpec.do`로 Excel 다운로드 → "요청주소" 필드에서 추출
 

@@ -1,0 +1,48 @@
+/**
+ * 조건에 맞는 행을 여러 페이지에 걸쳐 모두 받는다.
+ *
+ * 서버가 걸러 주지 않는 조건을 클라이언트에서 걸러야 할 때 쓴다.
+ * 상한(maxRows)을 넘으면 받은 만큼만 돌려주고 complete=false 로 알린다.
+ */
+
+import { type ApiClient } from "../../api/client.js";
+
+type Row = Readonly<Record<string, unknown>>;
+
+/** 열린국회정보 1회 요청 최대 건수 */
+export const UPSTREAM_PAGE_LIMIT = 1000;
+const DEFAULT_MAX_ROWS = 5000;
+
+export interface FetchAllResult {
+  readonly rows: readonly Row[];
+  /** 서버가 알려 준 전체 건수 */
+  readonly totalCount: number;
+  /** 전체를 다 받았는지 (체험 모드나 상한 초과면 false) */
+  readonly complete: boolean;
+}
+
+export async function fetchAllRows(
+  api: ApiClient,
+  apiCode: string,
+  params: Readonly<Record<string, string | number>>,
+  maxRows: number = DEFAULT_MAX_ROWS,
+): Promise<FetchAllResult> {
+  const first = await api.fetchOpenAssembly(apiCode, { ...params, pIndex: 1, pSize: UPSTREAM_PAGE_LIMIT });
+  const wanted = Math.min(first.totalCount, maxRows);
+  // 첫 페이지가 한도보다 적게 왔으면(체험 모드 등) 더 받아도 같은 결과다
+  if (first.rows.length >= wanted || first.rows.length < UPSTREAM_PAGE_LIMIT) {
+    return { rows: first.rows, totalCount: first.totalCount, complete: first.rows.length >= first.totalCount };
+  }
+
+  const pageCount = Math.ceil(wanted / UPSTREAM_PAGE_LIMIT);
+  const rest = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, i) =>
+      api.fetchOpenAssembly(apiCode, { ...params, pIndex: i + 2, pSize: UPSTREAM_PAGE_LIMIT }),
+    ),
+  );
+  const rows = [...first.rows, ...rest.flatMap((page) => page.rows)];
+  return { rows, totalCount: first.totalCount, complete: rows.length >= first.totalCount };
+}
+
+export const INCOMPLETE_NOTICE =
+  "전체 자료를 다 받지 못해 결과가 일부일 수 있습니다. 조건을 좁혀 다시 조회하세요.";

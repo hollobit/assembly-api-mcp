@@ -1,229 +1,219 @@
 /**
- * 대화형 설치 마법사
+ * 설치 마법사
  *
- * `npx assembly-api-mcp setup` 명령으로 실행됩니다.
- * API 키를 입력받고, 선택한 AI 클라이언트의 설정 파일에 자동으로 MCP 서버를 등록합니다.
+ * `npx assembly-api-mcp setup` 으로 실행한다. 인증키를 확인하고,
+ * 선택한 AI 클라이언트의 설정 파일에 MCP 서버를 등록한다.
+ * 키 없이도 설치할 수 있다 (체험 모드: 호출당 5건).
+ *
+ * 이 파일은 터미널 출력이 목적인 CLI이므로 표준 출력에 직접 쓴다.
  */
 
-import { createInterface } from "node:readline/promises";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { resolve, dirname } from "node:path";
-import { homedir, platform } from "node:os";
+import { createInterface, type Interface } from "node:readline/promises";
+import { resolve, dirname, sep } from "node:path";
 import { stdin, stdout } from "node:process";
 import { fileURLToPath } from "node:url";
+import { API_KEY_GUIDE, KEYLESS_ROW_LIMIT } from "./config.js";
+import { VERSION } from "./version.js";
+import { listClients, registerServer, type ClientTarget, type ServerEntry } from "./setup/clients.js";
+import { parseSetupArgs, SETUP_USAGE, type SetupOptions } from "./setup/options.js";
+import { checkAssemblyKey } from "./setup/validate.js";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
+const PACKAGE_NAME = "assembly-api-mcp";
+const MAX_KEY_ATTEMPTS = 3;
 
-interface ClientConfig {
-  readonly name: string;
-  readonly configPath: string;
-  readonly format: "mcpServers" | "servers";
+function say(line = ""): void {
+  stdout.write(`${line}\n`);
 }
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-function getDistIndexPath(): string {
+function distIndexPath(): string {
   // dist/setup.js → dist/index.js
-  const thisFile = fileURLToPath(import.meta.url);
-  return resolve(dirname(thisFile), "index.js");
+  return resolve(dirname(fileURLToPath(import.meta.url)), "index.js");
 }
 
-function detectClients(): readonly ClientConfig[] {
-  const home = homedir();
-  const os = platform();
-
-  const clients: ClientConfig[] = [];
-
-  // Claude Desktop
-  const claudeDesktopPaths: Record<string, string> = {
-    darwin: resolve(home, "Library/Application Support/Claude/claude_desktop_config.json"),
-    win32: resolve(process.env["APPDATA"] ?? resolve(home, "AppData/Roaming"), "Claude/claude_desktop_config.json"),
-    linux: resolve(home, ".config/Claude/claude_desktop_config.json"),
-  };
-  const claudePath = claudeDesktopPaths[os];
-  if (claudePath) {
-    clients.push({ name: "Claude Desktop", configPath: claudePath, format: "mcpServers" });
-  }
-
-  // Claude Code (.mcp.json in cwd)
-  clients.push({ name: "Claude Code (현재 디렉토리)", configPath: resolve(process.cwd(), ".mcp.json"), format: "mcpServers" });
-
-  // Cursor
-  const cursorPath = resolve(home, ".cursor/mcp.json");
-  clients.push({ name: "Cursor", configPath: cursorPath, format: "mcpServers" });
-
-  // VS Code
-  const vscodePath = resolve(process.cwd(), ".vscode/mcp.json");
-  clients.push({ name: "VS Code (현재 디렉토리)", configPath: vscodePath, format: "servers" });
-
-  // Windsurf
-  const windsurfPath = resolve(home, ".codeium/windsurf/mcp_config.json");
-  clients.push({ name: "Windsurf", configPath: windsurfPath, format: "mcpServers" });
-
-  // Gemini CLI
-  const geminiPath = resolve(home, ".gemini/settings.json");
-  clients.push({ name: "Gemini CLI", configPath: geminiPath, format: "mcpServers" });
-
-  return clients;
+/** npx 캐시나 node_modules 밖에서 실행 중이면 복제한 저장소로 본다. */
+function runningFromClone(): boolean {
+  const here = distIndexPath();
+  return !here.includes(`${sep}node_modules${sep}`) && !here.includes(`${sep}_npx${sep}`);
 }
 
-async function readJsonFile(path: string): Promise<Record<string, unknown>> {
-  if (!existsSync(path)) return {};
-  const raw = await readFile(path, "utf-8");
-  return JSON.parse(raw) as Record<string, unknown>;
+export interface EntryInput {
+  readonly key: string;
+  readonly naboKey?: string;
+  readonly lawmakingOc?: string;
+  readonly profile: "lite" | "full";
+  readonly local: boolean;
 }
 
-async function writeJsonFile(path: string, data: Record<string, unknown>): Promise<void> {
-  const dir = dirname(path);
-  if (!existsSync(dir)) {
-    await mkdir(dir, { recursive: true });
-  }
-  await writeFile(path, JSON.stringify(data, null, 2) + "\n", "utf-8");
-}
-
-function buildServerEntry(apiKey: string, profile: string, lawmakingOc?: string): Record<string, unknown> {
+export function buildServerEntry(input: EntryInput): ServerEntry {
+  // 값이 없는 키는 넣지 않는다 (키 없음 = 체험 모드)
   const env: Record<string, string> = {
-    ASSEMBLY_API_KEY: apiKey,
+    ...(input.key ? { ASSEMBLY_API_KEY: input.key } : {}),
+    ...(input.naboKey ? { NABO_API_KEY: input.naboKey } : {}),
+    ...(input.lawmakingOc ? { LAWMKING_OC: input.lawmakingOc } : {}),
     MCP_TRANSPORT: "stdio",
-    MCP_PROFILE: profile,
+    MCP_PROFILE: input.profile,
   };
-  if (lawmakingOc) {
-    env.LAWMKING_OC = lawmakingOc;
-  }
-  return {
-    command: "npx",
-    args: ["-y", "assembly-api-mcp"],
-    env,
-  };
+  return input.local
+    ? { command: "node", args: [distIndexPath()], env }
+    : { command: "npx", args: ["-y", PACKAGE_NAME], env };
 }
 
-// ---------------------------------------------------------------------------
-// Main setup flow
-// ---------------------------------------------------------------------------
+async function askKey(rl: Interface): Promise<string> {
+  say("① 열린국회정보 인증키");
+  say(`   발급: ${API_KEY_GUIDE}`);
+  say(`   Enter만 누르면 키 없이 설치합니다 (체험 모드: 호출당 ${String(KEYLESS_ROW_LIMIT)}건).`);
+  for (let attempt = 1; attempt <= MAX_KEY_ATTEMPTS; attempt += 1) {
+    const key = (await rl.question("   인증키: ")).trim();
+    if (!key) {
+      say("   → 체험 모드로 설치합니다. 나중에 ASSEMBLY_API_KEY만 추가하면 됩니다.");
+      return "";
+    }
+    const check = await checkAssemblyKey(key);
+    if (check.status === "valid") {
+      say("   → 인증키 확인 완료");
+      return key;
+    }
+    if (check.status === "unknown") {
+      say(`   → 키를 확인하지 못했습니다 (${check.message}). 입력한 키로 계속합니다.`);
+      return key;
+    }
+    say(`   → 유효하지 않은 키입니다: ${check.message}`);
+  }
+  say("   → 체험 모드로 설치합니다.");
+  return "";
+}
 
-export async function runSetup(): Promise<void> {
+async function askOptional(rl: Interface, title: string, guide: string): Promise<string | undefined> {
+  say("");
+  say(title);
+  say(`   ${guide}`);
+  const value = (await rl.question("   입력 (Enter: 건너뛰기): ")).trim();
+  return value || undefined;
+}
+
+async function askProfile(rl: Interface): Promise<"lite" | "full"> {
+  say("");
+  say("④ 도구 프로필");
+  say("   1) lite — 6개 통합 도구 (권장)");
+  say("   2) full — 11개 도구 (의안·청원·연구자료 심층 조회 포함)");
+  const choice = (await rl.question("   선택 [1]: ")).trim();
+  return choice === "2" || choice.toLowerCase() === "full" ? "full" : "lite";
+}
+
+async function askClients(rl: Interface, clients: readonly ClientTarget[]): Promise<readonly ClientTarget[]> {
+  say("");
+  say("⑤ 설정할 AI 클라이언트 (쉼표로 여러 개 선택)");
+  clients.forEach((c, i) => say(`   ${String(i + 1)}) ${c.name}${c.detected ? "  ← 설치됨" : ""}`));
+  const detected = clients.map((c, i) => (c.detected ? i + 1 : 0)).filter((n) => n > 0);
+  const fallback = detected.length > 0 ? detected.join(",") : "1";
+  const answer = (await rl.question(`   선택 [${fallback}]: `)).trim() || fallback;
+  const picked = answer
+    .split(",")
+    .map((s) => Number.parseInt(s.trim(), 10) - 1)
+    .filter((i) => Number.isInteger(i) && i >= 0 && i < clients.length);
+  return [...new Set(picked)].map((i) => clients[i]!);
+}
+
+function selectByIds(clients: readonly ClientTarget[], ids: readonly string[]): readonly ClientTarget[] {
+  const unknown = ids.filter((id) => !clients.some((c) => c.id === id));
+  if (unknown.length > 0) {
+    throw new Error(`알 수 없는 클라이언트: ${unknown.join(", ")} (가능: ${clients.map((c) => c.id).join(", ")})`);
+  }
+  return clients.filter((c) => ids.includes(c.id));
+}
+
+async function resolveKeyNonInteractive(key: string | undefined): Promise<string> {
+  if (!key) return "";
+  const check = await checkAssemblyKey(key);
+  if (check.status === "invalid") {
+    throw new Error(`인증키가 유효하지 않습니다: ${check.message}`);
+  }
+  if (check.status === "unknown") say(`인증키를 확인하지 못했습니다 (${check.message}). 그대로 진행합니다.`);
+  return key;
+}
+
+interface Answers extends EntryInput {
+  readonly targets: readonly ClientTarget[];
+}
+
+async function collectAnswers(options: SetupOptions, clients: readonly ClientTarget[]): Promise<Answers> {
+  const local = options.local || runningFromClone();
+  if (options.yes) {
+    const detected = clients.filter((c) => c.detected);
+    return {
+      key: await resolveKeyNonInteractive(options.key ?? process.env["ASSEMBLY_API_KEY"]),
+      naboKey: options.naboKey,
+      lawmakingOc: options.lawmakingOc,
+      profile: options.profile ?? "lite",
+      local,
+      targets: options.clients ? selectByIds(clients, options.clients) : detected,
+    };
+  }
+
   const rl = createInterface({ input: stdin, output: stdout });
-
   try {
-    console.log("");
-    console.log("╔══════════════════════════════════════════════╗");
-    console.log("║   국회 API MCP 서버 — 설치 마법사            ║");
-    console.log("║   assembly-api-mcp setup                     ║");
-    console.log("╚══════════════════════════════════════════════╝");
-    console.log("");
-
-    // Step 1: API 키 입력
-    console.log("📋 Step 1: API 키 설정");
-    console.log("   열린국회정보 API 키가 필요합니다.");
-    console.log("   발급: https://open.assembly.go.kr → 회원가입 → 마이페이지 → OPEN API → 인증키 발급");
-    console.log("   (테스트용으로 'sample' 입력 시 최대 10건 조회 가능)");
-    console.log("");
-
-    const apiKey = await rl.question("   API 키를 입력하세요: ");
-    if (!apiKey.trim()) {
-      console.log("\n   ⚠️  API 키가 입력되지 않았습니다. 'sample'을 사용합니다.");
-    }
-    const finalKey = apiKey.trim() || "sample";
-
-    // Step 1.5: 국민참여입법센터 OC 키 (선택)
-    console.log("");
-    console.log("📋 Step 1.5: 국민참여입법센터 API 키 (선택)");
-    console.log("   입법현황/예고, 행정예고, 법령해석례, 의견제시사례 API 사용 시 필요.");
-    console.log("   발급: https://opinion.lawmaking.go.kr → 정보공개 서비스 신청 → OC 발급");
-    console.log("   (미입력 시 해당 API는 사용할 수 없습니다)");
-    console.log("");
-
-    const lawmakingOc = await rl.question("   OC를 입력하세요 (Enter: 건너뛰기): ");
-    const lawmakingOcValue = lawmakingOc.trim() || undefined;
-
-    // Step 2: 프로필 선택
-    console.log("");
-    console.log("📋 Step 2: 프로필 선택");
-    console.log("   1) lite — 6개 통합 도구 (기본, 권장)");
-    console.log("   2) full — 10개 도구 (파워유저)");
-    console.log("");
-
-    const profileChoice = await rl.question("   선택 [1]: ");
-    const profile = profileChoice.trim() === "2" ? "full" : "lite";
-    console.log(`   → ${profile} 프로필 선택됨`);
-
-    // Step 3: 클라이언트 선택
-    console.log("");
-    console.log("📋 Step 3: AI 클라이언트 설정");
-    console.log("   설정할 클라이언트를 선택하세요 (복수 선택 가능, 쉼표 구분):");
-    console.log("");
-
-    const clients = detectClients();
-    for (let i = 0; i < clients.length; i++) {
-      const exists = existsSync(clients[i]!.configPath) ? " (설정 파일 존재)" : "";
-      console.log(`   ${i + 1}) ${clients[i]!.name}${exists}`);
-    }
-    console.log("");
-
-    const clientChoice = await rl.question("   선택 [1]: ");
-    const selectedIndices = (clientChoice.trim() || "1")
-      .split(",")
-      .map((s) => parseInt(s.trim(), 10) - 1)
-      .filter((i) => i >= 0 && i < clients.length);
-
-    if (selectedIndices.length === 0) {
-      console.log("\n   ⚠️  유효한 선택이 없습니다. Claude Desktop(1)을 기본으로 설정합니다.");
-      selectedIndices.push(0);
-    }
-
-    // Step 4: 설정 파일 업데이트
-    console.log("");
-    console.log("📋 Step 4: 설정 적용 중...");
-    console.log("");
-
-    const serverEntry = buildServerEntry(finalKey, profile, lawmakingOcValue);
-
-    for (const idx of selectedIndices) {
-      const client = clients[idx]!;
-      try {
-        const config = await readJsonFile(client.configPath);
-
-        if (client.format === "servers") {
-          // VS Code 형식
-          const servers = (config["servers"] ?? {}) as Record<string, unknown>;
-          servers["assembly-api"] = serverEntry;
-          config["servers"] = servers;
-        } else {
-          // mcpServers 형식
-          const mcpServers = (config["mcpServers"] ?? {}) as Record<string, unknown>;
-          mcpServers["assembly-api"] = serverEntry;
-          config["mcpServers"] = mcpServers;
-        }
-
-        await writeJsonFile(client.configPath, config);
-        console.log(`   ✅ ${client.name}: ${client.configPath}`);
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        console.log(`   ❌ ${client.name}: ${message}`);
-      }
-    }
-
-    // Step 5: 완료
-    console.log("");
-    console.log("═══════════════════════════════════════════════");
-    console.log("✅ 설치 완료!");
-    console.log("");
-    console.log("다음 단계:");
-    console.log("  • Claude Desktop → 완전 종료(Cmd+Q) 후 재시작");
-    console.log("  • Cursor/VS Code → 재시작 또는 MCP 서버 새로고침");
-    console.log("");
-    console.log("사용 예시 (AI에게 질문):");
-    console.log('  • "현재 국회의원 목록을 보여줘"');
-    console.log('  • "교육 관련 의안을 검색해줘"');
-    console.log('  • "이재명 의원의 의정활동을 분석해줘"');
-    console.log("═══════════════════════════════════════════════");
-    console.log("");
+    const key = options.key ? await resolveKeyNonInteractive(options.key) : await askKey(rl);
+    const naboKey = options.naboKey ?? await askOptional(
+      rl, "② 국회예산정책처(NABO) 인증키 (선택)",
+      "get_nabo 도구에 필요합니다. 발급: https://www.nabo.go.kr → Open API 신청",
+    );
+    const lawmakingOc = options.lawmakingOc ?? await askOptional(
+      rl, "③ 국민참여입법센터 OC (선택)",
+      "정부 입법예고·법령해석례 조회에 필요합니다. 발급: https://opinion.lawmaking.go.kr",
+    );
+    const profile = options.profile ?? await askProfile(rl);
+    const targets = options.clients ? selectByIds(clients, options.clients) : await askClients(rl, clients);
+    return { key, naboKey, lawmakingOc, profile, local, targets };
   } finally {
     rl.close();
   }
+}
+
+export async function runSetup(argv: readonly string[] = process.argv.slice(3)): Promise<void> {
+  const options = parseSetupArgs(argv);
+  if (options.help) {
+    say(SETUP_USAGE);
+    return;
+  }
+
+  say("");
+  say(`국회 API MCP 서버 설치 (${PACKAGE_NAME} v${VERSION})`);
+  say("");
+
+  const answers = await collectAnswers(options, listClients());
+  if (answers.targets.length === 0) {
+    say("설정할 클라이언트가 없습니다. --client 옵션으로 지정하세요.");
+    say(SETUP_USAGE);
+    return;
+  }
+
+  const entry = buildServerEntry(answers);
+  say("");
+  say("설정 적용");
+  let failed = 0;
+  for (const target of answers.targets) {
+    try {
+      const result = await registerServer(target, entry);
+      say(`   ✅ ${target.name}: ${target.configPath}`);
+      if (result.backupPath) say(`      (기존 설정 백업: ${result.backupPath})`);
+      say(`      → ${target.restartHint}`);
+    } catch (err: unknown) {
+      failed += 1;
+      say(`   ❌ ${target.name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  say("");
+  say(failed === 0 ? "설치가 끝났습니다." : `설치 중 ${String(failed)}건이 실패했습니다.`);
+  say(`실행 방식: ${entry.command} ${entry.args.join(" ")}`);
+  if (!answers.key) {
+    say(`체험 모드입니다 (호출당 ${String(KEYLESS_ROW_LIMIT)}건). 전체 기능: 설정 파일의 env에 ASSEMBLY_API_KEY 추가`);
+  }
+  say("");
+  say("AI에게 이렇게 물어보세요:");
+  say('   "이번 주 국회 일정 알려줘"');
+  say('   "인공지능 관련 법안 어디까지 진행됐어?"');
+  say('   "우리 지역구 의원이 최근 발의한 법안은?"');
+  say("");
+  if (failed > 0) process.exitCode = 1;
 }

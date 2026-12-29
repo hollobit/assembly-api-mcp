@@ -11,15 +11,15 @@
 ```
 정부/국회의원 발의
     ↓
-의안접수 → 소관위원회 심사 → 법제사무위원회 심사 → 본회의 표결 → 정부이송 → 공포
+의안접수 → 소관위원회 심사 → 법제사법위원회 심사 → 본회의 표결 → 정부이송 → 공포
 ```
 
 | 단계 | 설명 | 핵심 질문 |
 |------|------|---------|
 | **발의** | 정부 또는 국회의원이 법안을 제출 | "누가 발의했나?" |
-| **의안접수** |국회가 의안을 접수 | "의안이 정식으로 접수되었나?" |
-| **소관위원회** | 해당 위원 상정·심사 | "위원회에서 어떻게 처리되었나?" |
-| **법사위** | 법제사법위원회 재적용 심사 | "법적으로 문제가 없나?" |
+| **의안접수** | 국회가 의안을 접수 | "의안이 정식으로 접수되었나?" |
+| **소관위원회** | 소관 상임위원회가 상정·심사 | "위원회에서 어떻게 처리되었나?" |
+| **법사위** | 법제사법위원회의 체계·자구 심사 | "법적으로 문제가 없나?" |
 | **본회의** | 본회의 상정·표결 | "본회의에서 표결되었나?" |
 | **공포** | 정부가 법률을 공포 | "언제 공포되었나?" |
 
@@ -72,11 +72,11 @@ assembly-api-mcp는 이 **전 과정**을 데이터로 제공합니다:
 
 **① "자연어 인터페이스"를 통한 입법/공공 데이터의 민주화**
 
-과거에는 국회 API의 방대한 데이터를 활용하려면 개발자가 270개가 넘는 API 명세서를 분석하고 코드를 작성해야 했습니다. 하지만 이 프로젝트를 통해 **누구나 평문(한국어)으로 복잡한 입법 쿼리를 실행**할 수 있게 되었습니다. 데이터 접근의 진입 장벽이 획기적으로 낮아진 것입니다.
+과거에는 국회 API의 방대한 데이터를 활용하려면 개발자가 280개가 넘는 API 명세서를 분석하고 코드를 작성해야 했습니다. 하지만 이 프로젝트를 통해 **누구나 평문(한국어)으로 복잡한 입법 쿼리를 실행**할 수 있게 되었습니다. 데이터 접근의 진입 장벽이 획기적으로 낮아진 것입니다.
 
 **② 할루시네이션(환각) 없는 "신뢰성 높은 리걸테크 AI" 구현**
 
-기존 LLM(거대 언어 모델)은 학습 데이터의 시점 한계로 인해 "현재 진행 중인 법안"이나 "최신 의석수"에 대해 거짓말(할루시네이션)을 하는 경우가 많았습니다. 이 MCP 서버는 AI가 **실시간으로 국가 공식 API를 찔러 원본 데이터를 가져온 뒤 답변을 생성**하게 하므로, 정보의 최신성과 정확성이 100% 보장됩니다.
+기존 LLM(거대 언어 모델)은 학습 데이터의 시점 한계로 인해 "현재 진행 중인 법안"이나 "최신 의석수"에 대해 거짓말(할루시네이션)을 하는 경우가 많았습니다. 이 MCP 서버는 AI가 **실시간으로 국가 공식 API를 찔러 원본 데이터를 가져온 뒤 답변을 생성**하게 하므로, 답변의 근거를 원본 데이터에서 확인할 수 있습니다. 응답의 `status`로 "자료 없음"과 "조회 실패"도 구분합니다.
 
 **③ 입법 조사 및 법률 실무의 업무 생산성 극대화**
 
@@ -97,18 +97,20 @@ assembly-api-mcp는 이 **전 과정**을 데이터로 제공합니다:
 
 | 단계 | MCP 도구 | REST API | 주요 필드 |
 |------|---------|---------|---------|
-| **입법 계획** | `assembly_org(type="lawmaking", category="plan")` | `GET /api/org?type=lawmaking` | lmPlnSeq, lsNm, mgtDt |
-| **입법 예고** | `assembly_org(type="lawmaking", category="notice")` | `GET /api/org?type=lawmaking` | ogLmPpSeq, lsNm, stYd, edYd |
-| **행정 예고** | `assembly_org(type="lawmaking", category="admin")` | `GET /api/org?type=lawmaking` | ogAdmPpSeq, admRulNm, pntcNo |
+| **입법 계획** | `assembly_org(type="lawmaking", lm_pln_yy="2026")` | `GET /api/org?type=lawmaking&lm_pln_yy=2026` | planSeq, 법령명, 추진일자 |
+| **입법 예고** | `assembly_org(type="lawmaking", category="legislation", diff="0")` | `GET /api/org?type=lawmaking&category=legislation&diff=0` | noticeSeq, 법령명, 시작일자, 종료일자 |
+| **행정 예고** | `assembly_org(type="lawmaking", category="admin")` | `GET /api/org?type=lawmaking&category=admin` | ogAdmPpSeq, admRulNm, pntcNo |
 | **의안 접수** | `assembly_bill(status="pending")` | `GET /api/bills?status=pending` | BILL_NO, PROPOSE_DT |
-| **위원회 심사** | `bill_detail(bill_id, fields=["review", "meetings"])` | `GET /api/bills/{bill_id}/review` | JRCMIT_NM, PROC_RSLT |
-| **법사위 심사** | `bill_detail(bill_id, fields=["lifecycle"])` | `GET /api/bills/{bill_id}/history` | LAW_CMMT_DT, RGS_RSLN_DT |
-| **본회의 표결** | `assembly_session(type="vote")` | `GET /api/votes` | PROC_DT, CURR_COMMITTEE |
-| **국민 참여** | `assembly_org(type="petition")` | `GET /api/petitions` | PTTI_TITL, PTTI_CD |
-| **법령 해석** | `assembly_org(type="lawmaking", category="interpretation")` | `GET /api/org?type=lawmaking` | itmNm, joCts |
-| **의견제시** | `assembly_org(type="lawmaking", category="opinion")` | `GET /api/org?type=lawmaking` | caseNm, reqOrgNm |
-| **NABO 보고서** | `get_nabo(type="report")` | `GET /api/nabo?type=report` | subj, cdNm, pubDt |
-| **연구 자료** | `research_data` | `GET /api/research` | 제목, 저자, 발행일 |
+| **위원회 심사** | `bill_detail(bill_id, fields=["lifecycle", "meetings"])` | `GET /api/bills/review?bill_id=…&profile=full` | 소관위원회, 소관위_처리결과 |
+| **법사위 심사** | `bill_detail(bill_id, fields=["lifecycle"])` | `GET /api/bills/history?bill_id=…&profile=full` | 법사위_회부일, 본회의_의결일 |
+| **본회의 표결** | `assembly_session(type="vote")` | `GET /api/votes` | `bill_id`를 주면 찬반·정당별 집계 |
+| **국민 참여** | `assembly_org(type="petition")` | `GET /api/org?type=petition` | 청원 목록, 처리상태 |
+| **법령 해석** | `assembly_org(type="lawmaking", category="interpretation")` | `GET /api/org?type=lawmaking&category=interpretation` | itmNm, joCts |
+| **의견제시** | `assembly_org(type="lawmaking", category="opinion")` | `GET /api/org?type=lawmaking&category=opinion` | caseNm, reqOrgNm |
+| **NABO 보고서** | `get_nabo(type="report")` | `GET /api/nabo?type=report&profile=full` | subj, cdNm, pubDt |
+| **연구 자료** | `research_data` | `GET /api/research?keyword=…&profile=full` | 제목, 저자, 발행일 |
+
+입법계획·예고·행정예고·법령해석·의견제시는 `LAWMKING_OC`, NABO 자료는 `NABO_API_KEY`가 필요합니다. 나머지는 인증키 없이도 체험 모드(호출당 5건)로 조회할 수 있습니다.
 
 ---
 
@@ -118,17 +120,14 @@ assembly-api-mcp는 이 **전 과정**을 데이터로 제공합니다:
 
 ### 3.1 입법계획 (Legislative Plan)
 
-`assembly_org(type="lawmaking", category="plan")` 또는 CLI:
+`assembly_org(type="lawmaking", category="legislation", lm_pln_yy="2026")` 또는 CLI. `srch_txt`(검색어)나 `search_knd`(검색 구분)를 줘도 입법계획을 조회합니다.
 
 ```bash
 # 입법계획 목록 (전체)
 npx tsx src/cli.ts lawmaking --type plan
 
-# 특정 연도 입법계획
+# 검색어로 찾기
 npx tsx src/cli.ts lawmaking --type plan --key 교육
-
-# 특정 부처 입법계획 (행안부)
-npx tsx src/cli.ts lawmaking --type plan --org 1741000
 ```
 
 **API**: `GET /rest/lmPln`
@@ -137,14 +136,14 @@ npx tsx src/cli.ts lawmaking --type plan --org 1741000
 
 ### 3.2 입법예고 (Legislative Notice)
 
-`assembly_org(type="lawmaking", category="notice")` 또는 CLI:
+`assembly_org(type="lawmaking", category="legislation", diff="0")` 또는 CLI. `diff`는 `"0"` 진행 중, `"1"` 종료입니다.
 
 ```bash
 # 진행중인 입법예고
 npx tsx src/cli.ts lawmaking --type notice
 
 # 종료된 입법예고
-npx tsx src/cli.ts lawmaking --type notice --diff 1
+npx tsx src/cli.ts lawmaking --type notice --key 1
 
 # 특정 법령 예고 검색
 npx tsx src/cli.ts lawmaking --type notice --keyword 인공지능
@@ -152,7 +151,7 @@ npx tsx src/cli.ts lawmaking --type notice --keyword 인공지능
 
 **API**: `GET /rest/ogLmPp`
 
-**의미**: 법안이 정식 발의되기 전에 공개되어 **60일** 동안 국민 의견을 수렴합니다. 이 단계에서 시민참여가 가능합니다.
+**의미**: 법안이 정식 발의되기 전에 공개되어 일정 기간(행정절차법상 40일 이상) 국민 의견을 수렴합니다. 이 단계에서 시민참여가 가능합니다.
 
 ### 3.3 행정예고 (Administrative Notice)
 
@@ -165,13 +164,13 @@ npx tsx src/cli.ts lawmaking --type admin
 # 마감된 행정예고
 npx tsx src/cli.ts lawmaking --type admin --closing Y
 
-# 특정 자치법규 예고
-npx tsx src/cli.ts lawmaking --type admin --keyword 주민자치
+# 예고명으로 검색
+npx tsx src/cli.ts lawmaking --type admin --key 안전기준
 ```
 
 **API**: `GET /rest/ptcpAdmPp`
 
-**의미**: 중앙행정기관이 아닌 **지방자치단체**의 조례/규칙이 제정/개정될 때 예고됩니다. 시민이 직접 참여할 수 있는 단계입니다.
+**의미**: 행정기관이 고시·훈령·예규 같은 **행정규칙**이나 정책을 정하거나 바꿀 때 미리 알리는 절차입니다. 시민이 직접 참여할 수 있는 단계입니다.
 
 ### 3.4 NABO 재정 영향 분석
 
@@ -188,7 +187,7 @@ npx tsx src/cli.ts nabo --type report --key 세제
 npx tsx src/cli.ts nabo --type periodical --key 경제동향
 ```
 
-**의미**: NABO(국회예산정책처)는 법안에 대한 **재정 영향 분석**, 경제 전망, 세제 분석 보고서를 Publish합니다. 입법 전 정책 Discussion에 활용됩니다.
+**의미**: NABO(국회예산정책처)는 법안에 대한 **재정 영향 분석**, 경제 전망, 세제 분석 보고서를 발간합니다. 입법 전 정책 논의에 활용됩니다.
 
 ### 3.5 연구 자료
 
@@ -198,7 +197,7 @@ npx tsx src/cli.ts nabo --type periodical --key 경제동향
 // 연구 자료 통합 검색
 research_data({
   keyword: "인공지능 규제",
-  source: "all_integrated"  // 도서관 + 입법조사처 + 예산정책처 + 미래연구원
+  source: "all"  // 도서관 + 입법조사처 + 예산정책처 + 국회 발간물 + 미래연구원 (기본값)
 })
 ```
 
@@ -225,26 +224,22 @@ npx tsx src/cli.ts bills --name 교육 --age 22
 npx tsx src/cli.ts bills --proposer 홍길동
 ```
 
-**API**: `BILLRCP`
+**API**: `nwbqublzajtcqpdae` (계류의안), `nzmimeepazxkubdpn` (의원 발의법률안)
 
-**의미**:국회에 접수된 모든 법안이 추적 가능합니다.
+**의미**: 국회에 접수된 법안을 이름, 제안자, 소관위원회로 찾아 추적할 수 있습니다.
 
 ### 4.2 소관위원회 심사 (Committee Review)
 
-`bill_detail(bill_id, fields=["review", "meetings"])` 또는 CLI:
+`bill_detail(bill_id, fields=["lifecycle", "meetings"])` 또는 CLI. `bill_id`에는 의안ID(PRC_…)나 의안번호를 씁니다. Lite에서는 `assembly_bill(bill_id=…)`로도 심사경과를 볼 수 있습니다.
 
 ```bash
 # 의안 상세 조회 (심사 경과 포함)
 npx tsx src/cli.ts bill-detail <BILL_ID>
 ```
 
-**API**: `BILLJUDGE` (심사정보), `BILL_COMMITTEE_CONF` (위원회 회의정보)
+**API**: `ALLBILL`·`BILLINFODETAIL` (심사경과), `BILLJUDGECONF`·`BILLLWJUDGECONF` (소관위·법사위 회의)
 
-**심사 경과 필드**:
-- `JRCMIT_NM` — 소관위원회명
-- `JRCMIT_PRSNT_DT` — 소관위 상정일
-- `JRCMIT_PROC_DT` — 소관위 처리일
-- `JRCMIT_PROC_RSLT` — 소관위 처리결과
+**심사 경과 항목**: `소관위원회`, `소관위_회부일`, `소관위_상정일`, `소관위_처리일`, `소관위_처리결과`
 
 ### 4.3 법사위 심사 (Legislation Committee Review)
 
@@ -255,45 +250,42 @@ npx tsx src/cli.ts bill-detail <BILL_ID>
 npx tsx src/cli.ts bill-detail <BILL_ID>
 ```
 
-**lifecycle 필드** (ALLBILL API):
+**lifecycle 필드** (`ALLBILL`, `BILLINFODETAIL`):
 ```
-소관위원회 → 법제사務위원회 → 본회의 → 정부이송 → 공포
+소관위원회 → 법제사법위원회 → 본회의 → 정부이송 → 공포
 ```
 
-| lifecycle 필드 | 의미 |
+| 응답 항목 | API 원본 필드 |
 |--------------|------|
-| `JRCMIT_NM` | 소관위원회 |
-| `JRCMIT_PRSNT_DT` | 소관위 상정일 |
-| `LAW_CMMT_DT` | 법사위 회부일 |
-| `LAW_PROC_RSLT` | 법사위 처리결과 |
-| `RGS_RSLN_DT` | 본회의 의결일 |
-| `GVRN_TRSF_DT` | 정부이송일 |
-| `PROM_DT` | 공포일 |
-| `PROM_NO` | 공포번호 |
+| `소관위원회` | `JRCMIT_NM` |
+| `소관위_상정일` | `JRCMIT_PRSNT_DT` |
+| `법사위_회부일` | `LAW_CMMT_DT` |
+| `법사위_처리결과` | `LAW_PROC_RSLT` |
+| `본회의_의결일` | `RGS_RSLN_DT` |
+| `본회의_결과` | `RGS_CONF_RSLT` |
+| `정부이송일` | `GVRN_TRSF_DT` |
+| `공포일` | `PROM_DT` |
+| `공포번호` | `PROM_NO` |
 
 ### 4.4 본회의 표결 (Plenary Voting)
 
-`assembly_session(type="vote")` 또는 CLI:
+`assembly_session(type="vote")` 또는 CLI. 특정 법안의 찬반 집계와 정당별 집계, 반대·기권·불참 명단은 `assembly_session(type="vote", bill_id="의안번호")`로 조회합니다.
 
 ```bash
 # 본회의 표결 결과
 npx tsx src/cli.ts votes
 
-# 특정 법안 표결
-npx tsx src/cli.ts votes --bill-no 2204567
-
 # 최근 처리 의안
 npx tsx src/cli.ts recent
 ```
 
-**API**: `VOTE_BY_BILL` (의안별 표결), `PLENARY_AGENDA` (부의안건)
+**API**: `ncocpgfiaoituanbr` (의안별 표결현황), `nojepdqqaweusdfbi` (의원별 표결, `AGE`+`BILL_ID` 필수)
 
 ### 4.5 국민의 참여 (Public Participation)
 
-```bash
-# 청원 검색
-npx tsx src/cli.ts pending  # 계류 중
+청원은 `assembly_org(type="petition")` 또는 `petition_detail`(Full)로 조회합니다. CLI에는 청원 명령이 없습니다.
 
+```bash
 # 법령 해석례 검색
 npx tsx src/cli.ts lawmaking --type interpretation --key 자동차
 
@@ -321,7 +313,7 @@ npx tsx src/cli.ts nabo --type report --key 복지 --page 1
 npx tsx src/cli.ts nabo --type periodical --key 경제동향
 ```
 
-**의미**: NABO는 법안 시행 후 **예산 집행 분석**, **재정 영향 평가**를 Publish합니다.
+**의미**: NABO는 법안 시행 후 **예산 집행 분석**, **재정 영향 평가**를 발간합니다.
 
 ### 5.2 예산 집행 분석
 
@@ -355,10 +347,12 @@ research_data({
 
 ### 시나리오: "AI 규제 법안" 전 생애 추적
 
+조회 순서를 보여 주는 예시입니다. "→ 결과"는 어떤 답이 나오는지 설명하려고 꾸민 내용이며 실제 조회 결과가 아닙니다.
+
 ```
 [1단계] 입법 전
 ─────────────────────────────────────────────────
-# 政府의 年度입법계획에 AI 규제 관련 법안이 있나?
+# 정부의 연도별 입법계획에 AI 규제 관련 법안이 있나?
 npx tsx src/cli.ts lawmaking --type plan --key AI
 → 결과: "AI 국가전략법 제정계획" 있음
 
@@ -380,13 +374,13 @@ npx tsx src/cli.ts bills --name AI --size 20
 # 특정 의안의 심사 경과 추적
 npx tsx src/cli.ts bill-detail <BILL_ID>
 → 결과:
-  - 소관위: 과학기술정보위원회 (2024-03-15 상정)
-  - 법사위: 2024-04-20，처리중
+  - 소관위: 과학기술정보방송통신위원회 (2024-03-15 상정)
+  - 법사위: 2024-04-20, 처리 중
   - 본회의: 표결 대기
 
 # 본회의 표결 결과
-npx tsx src/cli.ts votes --bill-no 2201567
-→ 결과: 2024-05-01 可決
+# assembly_session(type="vote", bill_id="의안번호")
+→ 결과: 2024-05-01 가결
 
 ─────────────────────────────────────────────────
 
@@ -416,22 +410,22 @@ npx tsx src/cli.ts nabo --type report --key AI규제법
 | `assembly_bill` | Lite | 의안 검색/추적/통계 |
 | `assembly_org` | Lite | 위원회/청원/입법예고 (lawmaking type 포함) |
 | `assembly_session` | Lite | 일정/회의록/표결 |
-| `bill_detail` | **Full** | 의안 심층 (심사/이력/회의/생애주기) |
-| `research_data` | **Full** | 도서관/입법조사처/예산정책처/미래연구원 통합 |
+| `bill_detail` | **Full** | 의안 심층 (심사경과/제안자/회의/회의록/표결) |
+| `research_data` | **Full** | 도서관/입법조사처/예산정책처/국회 발간물/미래연구원 통합 |
 | `get_nabo` | **Full** | NABO 보고서/정기간행물/채용 |
 
 ### Key 파라미터
 
 | 도구 | 파라미터 | 설명 |
 |------|---------|------|
-| `assembly_org` | `type="lawmaking"` | 국민참여입법센터 API전환 |
-| `assembly_org` | `category="plan\|notice\|admin\|interpretation\|opinion"` |입법단계 구분 |
+| `assembly_org` | `type="lawmaking"` | 국민참여입법센터 자료 조회 |
+| `assembly_org` | `category="legislation\|admin\|interpretation\|opinion"` | 자료 종류. 입법계획은 `lm_pln_yy`, 입법예고는 `diff`를 함께 지정 |
 | `assembly_bill` | `status="pending\|processed\|recent"` | 의안 상태 필터 |
 | `assembly_bill` | `keywords` | 의안명 키워드 추적 |
 | `assembly_session` | `type="vote"` | 표결 조회 |
 | `bill_detail` | `fields=["lifecycle"]` | 전체 입법 생애주기 |
 | `get_nabo` | `type="report\|periodical\|recruitments"` | NABO 자료 유형 |
-| `research_data` | `source="all_integrated"` | 4개 기관 통합 검색 |
+| `research_data` | `source="all"` | 5개 출처 통합 검색 (기본) |
 
 ---
 
@@ -442,8 +436,8 @@ npx tsx src/cli.ts nabo --type report --key AI규제법
 | **국회** (open.assembly.go.kr) | 열린국회정보 | 의안/국회의원/일정/회의록/표결/청원 |
 | **국민참여입법센터** (lawmaking.go.kr) | opinion.lawmaking.go.kr | 입법계획/예고/행정예고/법령해석/의견제시 |
 | **국회예산정책처** (nabo.go.kr) | nabo.go.kr | 재정분석/경제전망/예산보고서 |
-| **국회도서관** (nanet.go.kr) | nanet.go.kr | 학술 자료/Government 문서 |
-| **입법조사처** | open.assembly.go.kr |입법조사 보고서 |
+| **국회도서관** (nanet.go.kr) | nanet.go.kr | 학술 자료/정부 문서 |
+| **입법조사처** | open.assembly.go.kr | 입법조사 보고서 |
 | **예산정책처** | open.assembly.go.kr | 예산 분석 자료 |
 | **미래연구원** | open.assembly.go.kr | 장기 정책 전망 |
 
@@ -494,10 +488,10 @@ npx tsx src/cli.ts nabo --type report --key AI규제법
 
 결론적으로 정부와 국회의 입법/행정 데이터를 통합한다는 것은, **단순한 검색의 편의를 넘어 국가의 정책 의지가 실물 경제와 기술 표준의 규범으로 구체화되는 전체 해부도를 실시간으로 들여다볼 수 있는 강력한 레이다망을 구축하는 것**과 같습니다.
 
-**최종 업데이트**: 2026-04-12
+**최종 업데이트**: 2026-12-29
 
 **관련 문서**:
 - [README.md](../README.md) — 프로젝트 전체 개요
 - [docs/tool-mapping.md](tool-mapping.md) — MCP 도구 ↔ API 매핑
-- [docs/api-catalog.md](api-catalog.md) —국회 API 276개 전체 목록
+- [docs/api-catalog.md](api-catalog.md) — 국회 API 목록
 - [USECASE.md](../USECASE.md) — 활용 사례 100선
