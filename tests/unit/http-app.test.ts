@@ -153,6 +153,29 @@ describe("MCP 세션", () => {
   });
 });
 
+describe("브라우저 클라이언트 (CORS)", () => {
+  it("사전 요청에 204와 허용 헤더로 답하고 요청 수로 세지 않는다", async () => {
+    await start({ http: { ...DEFAULT_HTTP_CONFIG, requestsPerMinute: 1 } });
+    for (let i = 0; i < 3; i += 1) {
+      const reply = await send("/mcp", { method: "OPTIONS", headers: { origin: "https://example.com", "access-control-request-method": "POST" } });
+      expect(reply.status).toBe(204);
+      expect(reply.headers["access-control-allow-origin"]).toBe("*");
+      expect(String(reply.headers["access-control-allow-headers"])).toContain("Mcp-Session-Id");
+    }
+    expect(app?.sessionCount()).toBe(0);
+  });
+
+  it("초기화 응답과 오류 응답에도 CORS 헤더가 붙고 세션 ID를 읽을 수 있다", async () => {
+    await start({ http: { ...DEFAULT_HTTP_CONFIG, requestsPerMinute: 1 } });
+    const ok = await initialize();
+    expect(ok.headers["access-control-allow-origin"]).toBe("*");
+    expect(String(ok.headers["access-control-expose-headers"])).toContain("Mcp-Session-Id");
+    const limited = await initialize();
+    expect(limited.status).toBe(429);
+    expect(limited.headers["access-control-allow-origin"]).toBe("*");
+  });
+});
+
 describe("MCP 요청 본문", () => {
   it("JSON이 아니면 400, 너무 크면 413", async () => {
     await start();

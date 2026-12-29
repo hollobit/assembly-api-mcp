@@ -98,6 +98,24 @@ function serveRest(req: IncomingMessage, res: ServerResponse, config: AppConfig)
 }
 
 /** 요청 한 건을 경로에 따라 나눈다. */
+/**
+ * 브라우저에서 직접 접속하는 MCP 클라이언트(웹 MCP Inspector 등)를 위한 CORS 헤더.
+ * 쿠키를 쓰지 않고 인증키는 요청마다 헤더로 받으므로 출처를 가리지 않는다.
+ * 세션 ID는 응답 헤더로 나가므로 브라우저가 읽을 수 있게 노출한다.
+ */
+const MCP_CORS_HEADERS: Readonly<Record<string, string>> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers":
+    "Content-Type, Accept, Authorization, apikey, x-api-key, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
+  "Access-Control-Expose-Headers": "Mcp-Session-Id, Retry-After",
+  "Access-Control-Max-Age": "86400",
+};
+
+function setMcpCors(res: ServerResponse): void {
+  for (const [name, value] of Object.entries(MCP_CORS_HEADERS)) res.setHeader(name, value);
+}
+
 function route(
   req: IncomingMessage,
   res: ServerResponse,
@@ -123,6 +141,16 @@ function route(
   if (!isRest && !isMcp) {
     sendJson(res, 404, { error: "Not found" });
     return;
+  }
+
+  if (isMcp) {
+    setMcpCors(res);
+    // 사전 요청은 자료를 조회하지 않으므로 요청 수로 세지 않는다
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
   }
 
   // 자료를 조회하는 경로에만 주소별 요청 수 제한을 건다
