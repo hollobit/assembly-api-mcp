@@ -59,7 +59,7 @@ describe("createApiClient", () => {
           {
             head: [
               { list_total_count: 0 },
-              { RESULT: { CODE: "INFO-200", MESSAGE: "인증키 오류" } },
+              { RESULT: { CODE: "ERROR-290", MESSAGE: "인증키 오류" } },
             ],
           },
           { row: [] },
@@ -72,7 +72,7 @@ describe("createApiClient", () => {
 
       const client = createApiClient(createTestConfig());
       await expect(client.fetchOpenAssembly("TEST_API")).rejects.toThrow(
-        "INFO-200",
+        "ERROR-290",
       );
     });
 
@@ -90,43 +90,51 @@ describe("createApiClient", () => {
     it("XML 응답을 에러로 처리한다", async () => {
       vi.spyOn(globalThis, "fetch").mockResolvedValue(
         new Response(
-          '<?xml version="1.0"?><RESULT><CODE>INFO-200</CODE><MESSAGE>인증키 오류</MESSAGE></RESULT>',
+          '<?xml version="1.0"?><RESULT><CODE>ERROR-290</CODE><MESSAGE>인증키 오류</MESSAGE></RESULT>',
           { status: 200 },
         ),
       );
 
       const client = createApiClient(createTestConfig());
       await expect(client.fetchOpenAssembly("TEST_API")).rejects.toThrow(
-        "INFO-200",
+        "ERROR-290",
       );
     });
 
-    it("KEY를 URL에 raw string으로 append한다 (이중 인코딩 방지)", async () => {
-      const keyWithSpecialChars = "abc+def/ghi=";
-      vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    /** 빈 정상 응답을 돌려주고, 호출된 URL을 반환한다 */
+    async function requestedUrl(assemblyApiKey: string): Promise<{ url: URL; raw: string; keyless: boolean }> {
+      const spy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
         new Response(JSON.stringify({ TEST: [{ head: [{ list_total_count: 0 }, { RESULT: { CODE: "INFO-000", MESSAGE: "OK" } }] }, { row: [] }] }), { status: 200 }),
       );
+      const client = createApiClient(createTestConfig({ assemblyApiKey }));
+      await client.fetchOpenAssembly("TEST", { AGE: 22 });
+      const raw = String(spy.mock.calls[0]?.[0]);
+      return { url: new URL(raw), raw, keyless: client.keyless };
+    }
 
-      const client = createApiClient(
-        createTestConfig({ assemblyApiKey: keyWithSpecialChars }),
-      );
-      await client.fetchOpenAssembly("TEST");
-
-      const calledUrl = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as string;
-      // KEY가 URL에 raw로 들어감 (encodeURIComponent 적용 안 됨)
-      expect(calledUrl).toContain(`&KEY=${keyWithSpecialChars}`);
-      expect(calledUrl).not.toContain("KEY=abc%2Bdef");
+    it("KEY를 URL 인코딩해 붙인다", async () => {
+      const { url, raw, keyless } = await requestedUrl("abc+def/ghi=");
+      expect(raw).toContain("&KEY=abc%2Bdef%2Fghi%3D");
+      expect(url.searchParams.get("KEY")).toBe("abc+def/ghi=");
+      expect(keyless).toBe(false);
     });
 
-    it("빈 응답을 graceful하게 처리한다", async () => {
+    it.each(["", "sample"])("키가 %j이면 KEY 인자 없이 체험 모드로 호출한다", async (key) => {
+      const { url, keyless } = await requestedUrl(key);
+      expect(url.searchParams.has("KEY")).toBe(false);
+      expect(url.searchParams.get("AGE")).toBe("22");
+      expect(keyless).toBe(true);
+    });
+
+    it("구조를 알 수 없는 빈 응답은 0건이 아니라 형식 오류로 던진다", async () => {
       vi.spyOn(globalThis, "fetch").mockResolvedValue(
         new Response(JSON.stringify({}), { status: 200 }),
       );
 
       const client = createApiClient(createTestConfig());
-      const result = await client.fetchOpenAssembly("EMPTY_API");
-      expect(result.totalCount).toBe(0);
-      expect(result.rows).toHaveLength(0);
+      await expect(client.fetchOpenAssembly("EMPTY_API")).rejects.toThrow(
+        "응답 형식 오류",
+      );
     });
   });
 

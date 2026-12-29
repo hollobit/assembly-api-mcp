@@ -17,7 +17,9 @@ import { type AppConfig } from "../../config.js";
 import { createApiClient, type ApiResult } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
+import { resolveBill, fetchProposers, formatBillCore, formatLifecycle } from "../shared/bill-lookup.js";
 import { mcpLogger } from "../../api/mcp-logger.js";
+import { registerAssemblyTool } from "../shared/register.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -43,7 +45,11 @@ const STATS_API_CODES: readonly { readonly key: string; readonly code: string }[
   { key: "law_committee", code: API_CODES.BILL_STATS_LAW_COMMITTEE },
 ];
 
+/** stats 모드 기본 조회 대상 */
+const SUMMARY_STATS: ReadonlySet<string> = new Set(["main", "proposer"]);
+
 const MAX_KEYWORDS = 5;
+const DEFAULT_SEARCH_PAGE_SIZE = 20;
 const MAX_CO_PROPOSERS = 5;
 const TRACK_TOP_N = 5;
 
@@ -80,6 +86,7 @@ async function sendProgress(
 // ---------------------------------------------------------------------------
 
 interface BillSummary {
+  readonly billId: string;
   readonly billNo: string;
   readonly billName: string;
   readonly status: string;
@@ -95,41 +102,23 @@ interface BillSummary {
 function formatSearchRow(
   row: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
-  return {
-    의안ID: row.BILL_ID ?? null,
-    의안번호: row.BILL_NO ?? null,
-    의안명: row.BILL_NAME ?? null,
-    제안자: row.PROPOSER ?? null,
-    제안자구분: row.PROPOSER_KIND ?? null,
-    대수: row.AGE ?? null,
-    소관위원회: row.COMMITTEE ?? null,
-    제안일: row.PROPOSE_DT ?? null,
-    처리상태: row.PROC_RESULT ?? null,
-    처리일: row.PROC_DT ?? null,
-    상세링크: row.DETAIL_LINK ?? null,
-    대표발의자: row.RST_PROPOSER ?? null,
-    공동발의자: row.PUBL_PROPOSER ?? null,
-  };
-}
-
-function formatDetailRow(
-  row: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
-  return {
-    의안ID: row.BILL_ID ?? null,
-    의안번호: row.BILL_NO ?? null,
-    의안명: row.BILL_NAME ?? row.BILL_NM ?? null,
-    제안자: row.PROPOSER ?? null,
-    제안자구분: row.PROPOSER_KIND ?? null,
-    대수: row.AGE ?? null,
-    소관위원회: row.COMMITTEE ?? row.COMMITTEE_NM ?? null,
-    제안일: row.PROPOSE_DT ?? null,
-    처리상태: row.PROC_RESULT ?? null,
-    처리일: row.PROC_DT ?? null,
-    제안이유: row.RSN ?? null,
-    주요내용: row.DETAIL_CONTENT ?? null,
-    상세링크: row.DETAIL_LINK ?? row.LINK_URL ?? null,
-  };
+  // API마다 필드명이 다르다: 발의법률안(COMMITTEE/PROC_RESULT/DETAIL_LINK),
+  // 계류·처리·최근처리(CURR_COMMITTEE/PROC_RESULT_CD/LINK_URL)
+  const entries: readonly (readonly [string, unknown])[] = [
+    ["의안ID", row.BILL_ID],
+    ["의안번호", row.BILL_NO],
+    ["의안명", row.BILL_NAME ?? row.BILL_NM],
+    ["제안자", row.PROPOSER],
+    ["제안자구분", row.PROPOSER_KIND],
+    ["소관위원회", row.COMMITTEE ?? row.CURR_COMMITTEE],
+    ["제안일", row.PROPOSE_DT],
+    ["처리상태", row.PROC_RESULT ?? row.PROC_RESULT_CD ?? "계류"],
+    ["처리일", row.PROC_DT],
+    ["대표발의자", row.RST_PROPOSER],
+    ["공동발의자", row.PUBL_PROPOSER],
+    ["상세링크", row.DETAIL_LINK ?? row.LINK_URL],
+  ];
+  return Object.fromEntries(entries.filter(([, v]) => v !== undefined && v !== null && v !== ""));
 }
 
 function extractBillSummary(
@@ -137,8 +126,10 @@ function extractBillSummary(
 ): BillSummary {
   return {
     billNo: String(row.BILL_NO ?? row.BILL_ID ?? ""),
+    // 심사 이력·회의록 API는 의안번호가 아니라 의안ID(PRC_…)로 조회한다
+    billId: String(row.BILL_ID ?? ""),
     billName: String(row.BILL_NAME ?? row.BILL_NM ?? ""),
-    status: String(row.PROC_RESULT_CD ?? row.PROC_RESULT ?? row.RESULT ?? ""),
+    status: String(row.PROC_RESULT_CD ?? row.PROC_RESULT ?? row.RESULT ?? "") || "계류",
     proposer: String(row.PROPOSER ?? row.RST_PROPOSER ?? ""),
     proposeDate: String(row.PROPOSE_DT ?? row.PPSR_DT ?? ""),
     coProposers: String(row.PUBL_PROPOSER ?? ""),
@@ -173,6 +164,8 @@ function detectMode(params: {
 }): BillMode | "detail" {
   if (params.bill_id) return "detail";
   if (params.keywords) return "track";
+  // 추적 모드인데 키워드가 없으면 무관한 전체 목록이 나가지 않게 막는다
+  if (params.mode === "track") throw new Error('필수 인자가 빠졌습니다: keywords (예: keywords="AI,인공지능")');
   if (params.mode === "stats") return "stats";
   return "search";
 }
@@ -214,16 +207,11 @@ function buildSearchQuery(
 
 async function handleDetail(
   api: ReturnType<typeof createApiClient>,
-  params: { readonly bill_id: string; readonly age?: number },
+  params: { readonly bill_id: string },
 ): Promise<{ content: { type: "text"; text: string }[] }> {
-  const queryParams: Record<string, string | number> = {
-    BILL_ID: params.bill_id,
-    AGE: params.age ?? CURRENT_AGE,
-  };
+  const bill = await resolveBill(api, params.bill_id);
 
-  const result = await api.fetchOpenAssembly(API_CODES.BILL_DETAIL, queryParams);
-
-  if (result.rows.length === 0) {
+  if (!bill) {
     return {
       content: [{
         type: "text" as const,
@@ -232,56 +220,23 @@ async function handleDetail(
     };
   }
 
-  const detail = formatDetailRow(result.rows[0]);
+  // 발의자 명단은 실패해도 상세 응답을 막지 않는다
+  const proposers = bill.billId
+    ? await fetchProposers(api, bill.billId, 100).catch(() => undefined)
+    : undefined;
 
-  // 의안 웹 열람 + 문서 다운로드 링크
-  const billId = String(result.rows[0].BILL_ID ?? params.bill_id);
-  if (billId) {
-    if (!(detail as Record<string, unknown>)["LINK_URL"]) {
-      (detail as Record<string, unknown>)["LINK_URL"] = `https://likms.assembly.go.kr/bill/billDetail.do?billId=${billId}`;
-    }
-    (detail as Record<string, unknown>)["의안문서_ZIP"] = `https://likms.assembly.go.kr/bill/bi/bill/detail/downloadDtlZip.do?billId=${billId}&billKindCd=${encodeURIComponent("법률안")}`;
-  }
-
-  // 공동발의자 + ALLBILL 심사경과를 병렬 호출
-  const billNo = String(result.rows[0].BILL_NO ?? "");
-  const [proposerSettled, lifecycleSettled] = await Promise.allSettled([
-    // 공동발의자 (상위 5명)
-    api.fetchOpenAssembly(API_CODES.BILL_PROPOSERS, { BILL_ID: params.bill_id, pSize: 20 }),
-    // ALLBILL 심사경과 (BILL_NO 필수)
-    billNo ? api.fetchOpenAssembly("ALLBILL", { BILL_NO: billNo, pSize: 1 }) : Promise.reject("no BILL_NO"),
-  ]);
-
-  if (proposerSettled.status === "fulfilled" && proposerSettled.value.rows.length > 0) {
-    const proposers = proposerSettled.value.rows.map((r) => ({
-      이름: r.PPSR_NM ?? r.HG_NM ?? "",
-      정당: r.PPSR_POLY_NM ?? r.POLY_NM ?? "",
-      대표구분: r.REP_DIV ?? "",
-    }));
-    (detail as Record<string, unknown>)["공동발의자"] = proposers.slice(0, MAX_CO_PROPOSERS);
-    (detail as Record<string, unknown>)["공동발의자_총수"] = proposerSettled.value.totalCount;
-  }
-
-  if (lifecycleSettled.status === "fulfilled" && lifecycleSettled.value.rows.length > 0) {
-    const lc = lifecycleSettled.value.rows[0];
-    (detail as Record<string, unknown>)["심사경과"] = {
-      소관위원회: lc.JRCMIT_NM ?? null,
-      소관위_회부일: lc.JRCMIT_CMMT_DT ?? null,
-      소관위_상정일: lc.JRCMIT_PRSNT_DT ?? null,
-      소관위_처리일: lc.JRCMIT_PROC_DT ?? null,
-      소관위_처리결과: lc.JRCMIT_PROC_RSLT ?? null,
-      법사위_회부일: lc.LAW_CMMT_DT ?? null,
-      법사위_상정일: lc.LAW_PRSNT_DT ?? null,
-      법사위_처리일: lc.LAW_PROC_DT ?? null,
-      법사위_처리결과: lc.LAW_PROC_RSLT ?? null,
-      본회의_상정일: lc.RGS_PRSNT_DT ?? null,
-      본회의_의결일: lc.RGS_RSLN_DT ?? null,
-      본회의_결과: lc.RGS_CONF_RSLT ?? null,
-      정부이송일: lc.GVRN_TRSF_DT ?? null,
-      공포일: lc.PROM_DT ?? null,
-      공포번호: lc.PROM_NO ?? null,
-    };
-  }
+  const detail: Record<string, unknown> = {
+    ...formatBillCore(bill),
+    ...(proposers && proposers.total > 0
+      ? {
+          발의자: proposers.items.slice(0, MAX_CO_PROPOSERS).map((p) => ({
+            이름: p.이름, 정당: p.정당, 대표구분: p.대표구분,
+          })),
+          발의자_총수: proposers.total,
+        }
+      : {}),
+    심사경과: formatLifecycle(bill.row),
+  };
 
   return {
     content: [{
@@ -323,23 +278,19 @@ async function handleSearch(
     };
   }
 
-  // committee + status="pending" → 위원회 계류법률안 API
+  // committee + status="pending" → 위원회 계류법률안 API (CURR_COMMITTEE 필수, 부분 일치)
   if (params.committee && params.status === "pending") {
-    const pendingParams: Record<string, string | number> = {};
-    if (params.page) pendingParams.pIndex = params.page;
-    if (params.page_size) pendingParams.pSize = Math.min(params.page_size, maxPageSize);
-    else pendingParams.pSize = 100;
-    const result = await api.fetchOpenAssembly("ndiwuqmpambgvnfsj", pendingParams);
-    const cmtKw = params.committee.toLowerCase();
-    const filteredRows = result.rows.filter((r) => {
-      const cmit = String(r.COMMITTEE ?? r.COMMITTEE_NM ?? "").toLowerCase();
-      return cmit.includes(cmtKw);
+    const result = await api.fetchOpenAssembly("ndiwuqmpambgvnfsj", {
+      CURR_COMMITTEE: params.committee,
+      ...(params.bill_name ? { BILL_NAME: params.bill_name } : {}),
+      ...(params.proposer ? { PROPOSER: params.proposer } : {}),
+      pIndex: params.page ?? 1,
+      pSize: Math.min(params.page_size ?? DEFAULT_SEARCH_PAGE_SIZE, maxPageSize),
     });
-    const formatted = filteredRows.map(formatSearchRow);
     return {
       content: [{
         type: "text" as const,
-        text: JSON.stringify({ total: formatted.length, items: formatted }),
+        text: JSON.stringify({ total: result.totalCount, items: result.rows.map(formatSearchRow) }),
       }],
     };
   }
@@ -385,7 +336,7 @@ async function handleTrack(
     return {
       content: [{
         type: "text" as const,
-        text: JSON.stringify({ error: "검색 키워드를 입력해 주세요.", code: "INVALID_INPUT" }),
+        text: JSON.stringify({ error: "검색 키워드를 입력해 주세요.", code: "INVALID_PARAMETER" }),
       }],
       isError: true,
     };
@@ -397,7 +348,7 @@ async function handleTrack(
         type: "text" as const,
         text: JSON.stringify({
           error: `키워드는 최대 ${MAX_KEYWORDS}개까지 입력 가능합니다. (입력: ${keywordList.length}개)`,
-          code: "INVALID_INPUT",
+          code: "INVALID_PARAMETER",
         }),
       }],
       isError: true,
@@ -456,7 +407,7 @@ async function handleTrack(
     const confResults = await Promise.all(
       top5.map((bill) =>
         api
-          .fetchOpenAssembly(API_CODES.BILL_COMMITTEE_CONF, { BILL_ID: bill.billNo })
+          .fetchOpenAssembly(API_CODES.BILL_COMMITTEE_CONF, { BILL_ID: bill.billId || bill.billNo })
           .then((result) => ({
             billNo: bill.billNo,
             meetings: result.rows.map((r) => ({
@@ -482,7 +433,7 @@ async function handleTrack(
     const billMeetingResults = await Promise.all(
       top5.map((bill) =>
         api
-          .fetchOpenAssembly("VCONFBILLCONFLIST", { BILL_ID: bill.billNo })
+          .fetchOpenAssembly("VCONFBILLCONFLIST", { BILL_ID: bill.billId || bill.billNo })
           .then((result) => ({
             billNo: bill.billNo,
             records: result.rows,
@@ -535,36 +486,43 @@ async function handleTrack(
 
 async function handleStats(
   api: ReturnType<typeof createApiClient>,
-  params: { readonly age?: number },
+  params: { readonly age?: number; readonly detail?: boolean },
 ): Promise<{ content: { type: "text"; text: string }[] }> {
   const age = params.age ?? CURRENT_AGE;
+  // 세부 통계(위원회별 등)는 응답이 2만 자를 넘어 요청할 때만 조회한다
+  const targets = params.detail
+    ? STATS_API_CODES
+    : STATS_API_CODES.filter(({ key }) => SUMMARY_STATS.has(key));
 
+  // 처리 의안통계 5종은 ERACO("제22대") 필수, 계류·역대 통계는 인자 없이 전체를 준다
+  const eraco = `제${age}대`;
   const results = await Promise.all(
-    STATS_API_CODES.map(({ key, code }) =>
+    targets.map(({ key, code }) =>
       api
-        .fetchOpenAssembly(code, { AGE: age })
-        .then((result) => ({
-          key,
-          total: result.totalCount,
-          rows: result.rows,
-        }))
-        .catch(() => ({
+        .fetchOpenAssembly(code, { ERACO: eraco, pSize: 100 })
+        .then((result) => ({ key, total: result.totalCount, rows: result.rows, error: undefined as string | undefined }))
+        .catch((err: unknown) => ({
           key,
           total: 0,
           rows: [] as readonly Record<string, unknown>[],
+          error: String(err) as string | undefined,
         })),
     ),
   );
 
-  // 추가 통계 API: 계류의안 통계 + 역대 의안 통계
   const [pendingStatsResult, historicalStatsResult] = await Promise.allSettled([
-    api.fetchOpenAssembly("BILLCNTRSVT", { AGE: age }),
-    api.fetchOpenAssembly("nzivskufaliivfhpb", { AGE: age }),
+    params.detail
+      ? api.fetchOpenAssembly("BILLCNTRSVT", { pSize: 100 })
+      : Promise.reject(new Error("세부 통계 생략")),
+    api.fetchOpenAssembly("nzivskufaliivfhpb", { ERACO: eraco, pSize: 100 }),
   ]);
 
-  const stats: Record<string, unknown> = { age };
-  for (const { key, total, rows } of results) {
-    stats[key] = { total, items: rows };
+  const stats: Record<string, unknown> = {
+    age,
+    ...(params.detail ? {} : { notice: "총괄·발의주체별 통계입니다. 위원회별·의안종류별·계류 통계는 stats_detail=true로 조회하세요." }),
+  };
+  for (const { key, total, rows, error } of results) {
+    stats[key] = error ? { total, items: rows, error } : { total, items: rows };
   }
 
   if (pendingStatsResult.status === "fulfilled" && pendingStatsResult.value.rows.length > 0) {
@@ -598,18 +556,27 @@ export function registerAssemblyBillTool(
 ): void {
   const api = createApiClient(config);
 
-  server.tool(
-    "assembly_bill",
-    "국회 의안을 검색·추적·분석합니다. 의안명/제안자로 검색, bill_id로 상세, keywords로 주제 추적, mode=stats로 통계 조회.",
+  registerAssemblyTool(
+    server,
+    config,
+    {
+      name: "assembly_bill",
+      title: "법안 검색·상세·통계",
+      description: "국회 의안을 검색·추적·분석합니다. 의안명/제안자로 검색, bill_id로 상세, keywords로 주제 추적, mode=stats로 통계 조회.",
+    },
     {
       bill_name: z
         .string()
         .optional()
-        .describe("의안명 (부분 일치 검색)"),
+        .describe("의안명 (부분 일치 검색, 예: 인공지능)"),
+      keyword: z
+        .string()
+        .optional()
+        .describe("bill_name과 같다 (의안명 검색어)"),
       bill_id: z
         .string()
         .optional()
-        .describe("의안 ID (지정 시 상세 조회 모드)"),
+        .describe("의안 ID(PRC_…) 또는 의안번호(예: 2203072). 지정 시 상세 조회 모드"),
       proposer: z
         .string()
         .optional()
@@ -636,6 +603,10 @@ export function registerAssemblyBillTool(
         .enum(["search", "track", "stats"])
         .optional()
         .describe("모드: search(검색), track(추적), stats(통계). 기본: 파라미터로 자동 감지"),
+      stats_detail: z
+        .boolean()
+        .optional()
+        .describe("stats 모드: true면 위원회별·의안종류별 세부 통계까지 (기본: 총괄·발의주체별만)"),
       include_history: z
         .boolean()
         .optional()
@@ -670,7 +641,6 @@ export function registerAssemblyBillTool(
           case "detail":
             return handleDetail(api, {
               bill_id: params.bill_id!,
-              age: params.age,
             });
 
           case "track":
@@ -686,13 +656,13 @@ export function registerAssemblyBillTool(
             );
 
           case "stats":
-            return handleStats(api, { age: params.age });
+            return handleStats(api, { age: params.age, detail: params.stats_detail });
 
           case "search":
             return handleSearch(
               api,
               {
-                bill_name: params.bill_name,
+                bill_name: params.bill_name ?? params.keyword,
                 proposer: params.proposer,
                 committee: params.committee,
                 status: params.status as BillStatus | undefined,

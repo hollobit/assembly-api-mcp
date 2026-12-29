@@ -489,7 +489,7 @@ function printHelp(): void {
   processed            처리 의안
   recent               최근 본회의 처리
   plenary              본회의 부의안건
-  meta                 전체 API 목록 (276개)
+  meta                 전체 API 목록
   test                 전체 API 작동 테스트
   lawmaking            국민참여입법센터 API
     --type <type>      notice(기본)|status|plan|admin|interpretation|opinion
@@ -505,7 +505,7 @@ function printHelp(): void {
     --diff <차수>       예고 차수
     --searchType <유형>  검색구분 (opinion: caseNm|caseNo|reqOrgNm)
 
-  nabo               国会예산정책처 NABO API
+  nabo               국회예산정책처 NABO API
     --type <type>      report(기본)|periodical|recruitments
     --key <검색어>      검색어
     --page <숫자>       페이지 번호 (기본: 1)

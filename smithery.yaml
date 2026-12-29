@@ -5,15 +5,13 @@ startCommand:
     properties:
       ASSEMBLY_API_KEY:
         type: string
-        description: "API key from Korea National Assembly Open Data portal (https://open.assembly.go.kr)"
+        description: "API key from Korea National Assembly Open Data portal (https://open.assembly.go.kr). Optional: without a key the server runs in trial mode (5 rows per call)."
       MCP_PROFILE:
         type: string
         enum:
           - lite
           - full
         default: lite
-        description: "Tool profile: 'lite' exposes 7 tools, 'full' exposes all 23 tools"
-    required:
-      - ASSEMBLY_API_KEY
+        description: "Tool profile: 'lite' exposes 6 tools, 'full' exposes all 11 tools"
   commandFunction: |
-    (config) => ({ command: "node", args: ["{path}/dist/index.js"], env: { ASSEMBLY_API_KEY: config.ASSEMBLY_API_KEY, MCP_PROFILE: config.MCP_PROFILE || "lite", MCP_TRANSPORT: "stdio" } })
+    (config) => ({ command: "node", args: ["{path}/dist/index.js"], env: { ASSEMBLY_API_KEY: config.ASSEMBLY_API_KEY || "", MCP_PROFILE: config.MCP_PROFILE || "lite", MCP_TRANSPORT: "stdio" } })

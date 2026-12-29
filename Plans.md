@@ -6,7 +6,7 @@
 
 ## Phase 1: 교차소스 CLI 명령어 구현
 
-Purpose:国会(open.assembly.go.kr) + 국민참여입법센터(lawmaking.go.kr) + NABO(nabo.go.kr) 2~3개 API를 통합 검색하는 `cross` CLI 명령 추가
+Purpose: 국회(open.assembly.go.kr) + 국민참여입법센터(lawmaking.go.kr) + NABO(nabo.go.kr) 2~3개 API를 통합 검색하는 `cross` CLI 명령 추가
 
 | Task | 내용 | DoD | Depends | Status |
 |------|------|-----|---------|--------|
@@ -56,7 +56,7 @@ BILL_NO  | BILL_NAME               | COMMITTEE
 [국민참여입법센터] 입법예고 (총 N건)
 법령명        | 소관부처        | 공고일
 --------------|----------------|----------
-교육기본법    |教育部           | 2024.01.15
+교육기본법    | 교육부           | 2024.01.15
 
 [NABO] 보고서 (총 N건)
 제목                     | 작성부서 | 게시일

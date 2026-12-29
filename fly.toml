@@ -9,7 +9,6 @@ primary_region = 'nrt'
 [build]
 
 [env]
-  ASSEMBLY_API_KEY = 'sample'
   MCP_PORT = '3000'
   MCP_PROFILE = 'lite'
   MCP_TRANSPORT = 'http'

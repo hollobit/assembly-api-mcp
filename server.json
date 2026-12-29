@@ -1,0 +1,49 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.hollobit/assembly-api-mcp",
+  "title": "Korean National Assembly MCP",
+  "description": "Korean National Assembly: members, bills, votes, schedules, minutes, petitions (열린국회정보 API).",
+  "version": "1.0.0",
+  "websiteUrl": "https://github.com/hollobit/assembly-api-mcp",
+  "repository": {
+    "url": "https://github.com/hollobit/assembly-api-mcp",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "assembly-api-mcp",
+      "version": "1.0.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "ASSEMBLY_API_KEY",
+          "description": "열린국회정보 Open API key (free at https://open.assembly.go.kr). Optional: without it each call returns 5 rows (trial mode).",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "MCP_PROFILE",
+          "description": "lite (6 tools, default) or full (11 tools)",
+          "isRequired": false
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://assembly-api-mcp.fly.dev/mcp",
+      "headers": [
+        {
+          "name": "apikey",
+          "description": "Your own 열린국회정보 Open API key (free at https://open.assembly.go.kr). Optional: without it each call returns 5 rows (trial mode).",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

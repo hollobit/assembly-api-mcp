@@ -165,8 +165,6 @@ export function buildCacheKey(
   const sortedEntries = Object.entries(params)
     .filter(([key]) => key !== "KEY")
     .sort(([a], [b]) => a.localeCompare(b));
-  const paramString = sortedEntries
-    .map(([k, v]) => `${k}=${v}`)
-    .join("&");
-  return `${apiCode}:${paramString}`;
+  // 값에 "&"나 "="가 들어 있어도 다른 요청과 키가 겹치지 않도록 구조 그대로 직렬화한다
+  return `${apiCode}:${JSON.stringify(sortedEntries)}`;
 }

@@ -142,18 +142,24 @@ describe("buildCacheKey", () => {
   it("apiCode와 정렬된 파라미터로 키를 생성한다", () => {
     const key = buildCacheKey("TEST_API", { pSize: 20, pIndex: 1, Type: "json" });
     // localeCompare sorts uppercase T after lowercase p
-    expect(key).toBe("TEST_API:pIndex=1&pSize=20&Type=json");
+    expect(key).toBe('TEST_API:[["pIndex",1],["pSize",20],["Type","json"]]');
   });
 
   it("KEY 파라미터를 제외한다", () => {
     const key = buildCacheKey("TEST_API", { KEY: "secret", pIndex: 1 } as Record<string, string | number>);
     expect(key).not.toContain("secret");
-    expect(key).toBe("TEST_API:pIndex=1");
+    expect(key).toBe('TEST_API:[["pIndex",1]]');
   });
 
   it("파라미터가 없으면 apiCode만 반환한다", () => {
     const key = buildCacheKey("TEST_API", {});
-    expect(key).toBe("TEST_API:");
+    expect(key).toBe("TEST_API:[]");
+  });
+
+  it("값에 구분자가 들어 있어도 다른 요청과 키가 겹치지 않는다", () => {
+    const injected = buildCacheKey("API", { AGE: "22&BILL_NAME=교육" });
+    const honest = buildCacheKey("API", { AGE: "22", BILL_NAME: "교육" });
+    expect(injected).not.toBe(honest);
   });
 
   it("동일한 파라미터 순서와 관계없이 같은 키를 생성한다", () => {

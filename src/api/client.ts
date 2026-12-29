@@ -9,12 +9,16 @@
 
 import {
   type AppConfig,
-  ASSEMBLY_ERROR_CODES,
   API_BASE_URLS,
+  hasAssemblyKey,
 } from "../config.js";
 import { createCache, buildCacheKey, type Cache } from "./cache.js";
 import { mcpLogger } from "./mcp-logger.js";
 import { API_CODES } from "./codes.js";
+import { RESULT_NO_DATA, RESULT_OK, toApiError } from "./errors.js";
+import { noteTruncated } from "./request-context.js";
+import { cleanRow } from "./text.js";
+import { USER_AGENT } from "../version.js";
 import { createMonitor, type Monitor, type ApiCallMetric } from "./monitor.js";
 import { createRateLimiter, type RateLimiter } from "./rate-limiter.js";
 
@@ -44,6 +48,7 @@ export interface ApiResult {
 
 export function createApiClient(config: AppConfig) {
   const { assemblyApiKey } = config.apiKeys;
+  const keyless = !hasAssemblyKey(config);
   const cache: Cache = createCache(config.cache);
   const monitor: Monitor = createMonitor();
   const rateLimiter: RateLimiter = createRateLimiter();
@@ -84,6 +89,17 @@ export function createApiClient(config: AppConfig) {
   async function fetchOpenAssembly(
     apiCode: string,
     params: Record<string, string | number> = {},
+  ): Promise<ApiResult> {
+    const result = await fetchCached(apiCode, params);
+    // 체험 모드는 pSize를 무시하고 5건만 준다. 요청한 것보다 적게 받았으면 기록해 둔다.
+    const wanted = Number(params.pSize ?? config.apiResponse.defaultPageSize);
+    if (keyless && result.totalCount > result.rows.length && wanted > result.rows.length) noteTruncated();
+    return result;
+  }
+
+  async function fetchCached(
+    apiCode: string,
+    params: Record<string, string | number>,
   ): Promise<ApiResult> {
     const queryParams: Record<string, string | number> = {
       Type: "json",
@@ -129,7 +145,11 @@ export function createApiClient(config: AppConfig) {
 
     const promise = doFetchInner(apiCode, queryParams, cacheKey, cacheable);
     inflight.set(dedupeKey, promise);
-    promise.finally(() => { inflight.delete(dedupeKey); });
+    // finally()가 만드는 파생 Promise의 거부를 처리하지 않으면 unhandledRejection으로
+    // 프로세스가 종료된다. 원본 promise의 거부는 호출자가 받는다.
+    promise
+      .finally(() => { inflight.delete(dedupeKey); })
+      .catch(() => undefined);
     return promise;
   }
 
@@ -145,7 +165,9 @@ export function createApiClient(config: AppConfig) {
           `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`,
       )
       .join("&");
-    const url = `${API_BASE_URLS.openAssembly}/${apiCode}?${entries}&KEY=${assemblyApiKey}`;
+    // 키가 없으면 KEY 인자를 빼고 체험 모드(호출당 5건)로 호출한다
+    const keyParam = keyless ? "" : `&KEY=${encodeURIComponent(assemblyApiKey)}`;
+    const url = `${API_BASE_URLS.openAssembly}/${apiCode}?${entries}${keyParam}`;
 
     const startTime = Date.now();
     let success = true;
@@ -272,6 +294,8 @@ export function createApiClient(config: AppConfig) {
 
   return {
     fetchOpenAssembly, fetchDataGoKr, warmUp,
+    /** 인증키 없이 체험 모드로 동작 중인지 */
+    keyless,
     startPeriodicRefresh, stopPeriodicRefresh,
     cache, monitor, rateLimiter,
   };
@@ -350,7 +374,7 @@ async function fetchWithErrorHandling(url: string): Promise<unknown> {
       signal: controller.signal,
       keepalive: true,
       headers: {
-        "User-Agent": "assembly-api-mcp/0.7.0",
+        "User-Agent": USER_AGENT,
       },
     });
   } catch (err: unknown) {
@@ -399,26 +423,46 @@ function parseOpenAssemblyResponse(
   if (typeof raw !== "object" || raw === null) {
     throw new Error("응답 형식 오류: 객체가 아닙니다.");
   }
+  const body = raw as Record<string, unknown>;
 
-  const data = (raw as Record<string, unknown>)[apiCode];
-  if (!Array.isArray(data) || data.length < 1) {
-    // 일부 API는 다른 키 이름 사용 — 첫 번째 키를 시도
-    const keys = Object.keys(raw as Record<string, unknown>);
-    const firstKey = keys[0];
-    if (firstKey) {
-      const altData = (raw as Record<string, unknown>)[firstKey];
-      if (Array.isArray(altData) && altData.length >= 1) {
-        return extractFromArrayResponse(altData);
-      }
-    }
-    return { totalCount: 0, rows: [] };
+  const data = body[apiCode];
+  if (Array.isArray(data) && data.length >= 1) {
+    return extractFromArrayResponse(data, apiCode);
   }
 
-  return extractFromArrayResponse(data);
+  // 오류·데이터 없음은 최상위 {"RESULT": {CODE, MESSAGE}} 형태로 온다
+  const topResult = readResult(body.RESULT);
+  if (topResult) {
+    if (topResult.CODE === RESULT_NO_DATA) return { totalCount: 0, rows: [] };
+    if (topResult.CODE !== RESULT_OK) {
+      throw toApiError(topResult.CODE, topResult.MESSAGE, apiCode);
+    }
+  }
+
+  // 일부 API는 서비스 코드와 다른 키 이름을 사용 — 배열인 첫 키를 시도
+  for (const value of Object.values(body)) {
+    if (Array.isArray(value) && value.length >= 1) {
+      return extractFromArrayResponse(value, apiCode);
+    }
+  }
+
+  throw new Error(
+    `응답 형식 오류 (${apiCode}): 예상한 구조가 아닙니다. 키: ${Object.keys(body).join(", ")}`,
+  );
+}
+
+function readResult(
+  value: unknown,
+): { readonly CODE: string; readonly MESSAGE: string } | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const r = value as Record<string, unknown>;
+  if (typeof r.CODE !== "string") return undefined;
+  return { CODE: r.CODE, MESSAGE: typeof r.MESSAGE === "string" ? r.MESSAGE : "" };
 }
 
 function extractFromArrayResponse(
   data: readonly unknown[],
+  apiCode: string,
 ): ApiResult {
   // 열린국회정보 응답 구조: [{head: [...]}, {row: [...]}]
   const headPart = data[0] as
@@ -427,28 +471,26 @@ function extractFromArrayResponse(
   const rowPart = data[1] as
     | { readonly row?: readonly Record<string, unknown>[] }
     | undefined;
+  const rows = (rowPart?.row ?? []).map(cleanRow);
 
   const head = headPart?.head;
   if (!head || head.length < 2) {
-    return { totalCount: 0, rows: rowPart?.row ?? [] };
+    return { totalCount: rows.length, rows };
   }
 
   // head[0] = {list_total_count: N}, head[1] = {RESULT: {CODE, MESSAGE}}
-  const totalCount = (head[0] as Record<string, unknown>)
-    .list_total_count as number;
-  const result = (head[1] as Record<string, unknown>).RESULT as {
-    CODE: string;
-    MESSAGE: string;
-  };
+  const totalCount = head[0].list_total_count;
+  const result = readResult(head[1].RESULT);
 
-  if (result.CODE !== "INFO-000") {
-    const description =
-      ASSEMBLY_ERROR_CODES[result.CODE] ?? result.MESSAGE;
-    throw new Error(`API 오류 [${result.CODE}]: ${description}`);
+  if (result && result.CODE === RESULT_NO_DATA) {
+    return { totalCount: 0, rows: [] };
+  }
+  if (result && result.CODE !== RESULT_OK) {
+    throw toApiError(result.CODE, result.MESSAGE, apiCode);
   }
 
   return {
-    totalCount: totalCount ?? 0,
-    rows: rowPart?.row ?? [],
+    totalCount: typeof totalCount === "number" ? totalCount : rows.length,
+    rows,
   };
 }

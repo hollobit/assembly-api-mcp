@@ -38,45 +38,15 @@ describe("Lite 도구 모듈 import", () => {
     expect(mod.registerLiteTools).toBeDefined();
     expect(typeof mod.registerLiteTools).toBe("function");
   });
-
-  it("registerLiteMemberTools를 export한다", async () => {
-    const mod = await import("../../src/tools/lite/members.js");
-    expect(mod.registerLiteMemberTools).toBeDefined();
-  });
-
-  it("registerLiteBillTools를 export한다", async () => {
-    const mod = await import("../../src/tools/lite/bills.js");
-    expect(mod.registerLiteBillTools).toBeDefined();
-  });
-
-  it("registerLiteScheduleTools를 export한다", async () => {
-    const mod = await import("../../src/tools/lite/schedule.js");
-    expect(mod.registerLiteScheduleTools).toBeDefined();
-  });
-
-  it("registerLiteMeetingTools를 export한다", async () => {
-    const mod = await import("../../src/tools/lite/meetings.js");
-    expect(mod.registerLiteMeetingTools).toBeDefined();
-  });
-
-  it("registerLiteVoteTools를 export한다", async () => {
-    const mod = await import("../../src/tools/lite/votes.js");
-    expect(mod.registerLiteVoteTools).toBeDefined();
-  });
-
-  it("registerLiteChainTools를 export한다", async () => {
-    const mod = await import("../../src/tools/lite/chains.js");
-    expect(mod.registerLiteChainTools).toBeDefined();
-  });
 });
 
 describe("Lite 도구 등록 검증", () => {
-  it("registerLiteTools는 server.tool을 6번 호출한다", async () => {
+  it("registerLiteTools는 도구 6개를 등록한다", async () => {
     const { registerLiteTools } = await import("../../src/tools/lite/index.js");
 
     const toolCalls: string[] = [];
     const mockServer = {
-      tool: (name: string, ..._args: unknown[]) => {
+      registerTool: (name: string, ..._args: unknown[]) => {
         toolCalls.push(name);
       },
     };

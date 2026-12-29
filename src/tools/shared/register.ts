@@ -1,0 +1,107 @@
+/**
+ * 도구 등록 래퍼
+ *
+ * 모든 도구에 같은 규칙을 적용한다:
+ *   1) 입력 정규화 (정당·위원회 약칭, 날짜 표기 등)
+ *   2) 예외를 오류 응답으로 변환
+ *   3) 응답 봉투 (status, 안내, 다음 단계, 길이 제한)
+ *   4) 읽기 전용 annotation
+ */
+
+import { type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { type ZodRawShape } from "zod";
+import { type AppConfig, hasAssemblyKey } from "../../config.js";
+import { runWithRequestNotes } from "../../api/request-context.js";
+import { formatToolError } from "../helpers.js";
+import { wrapError, wrapSuccess, type Payload } from "./envelope.js";
+import { hintsFor } from "./hints.js";
+import { normalizeArgs } from "./normalize.js";
+
+export interface ToolMeta {
+  readonly name: string;
+  /** 사람이 읽는 짧은 제목 */
+  readonly title: string;
+  readonly description: string;
+  /** 열린국회정보 키 유무와 무관한 도구(내장 카탈로그, 다른 기관 API)는 false */
+  readonly usesAssemblyKey?: boolean;
+}
+
+interface TextResult {
+  // MCP SDK의 CallToolResult와 맞추기 위한 인덱스 시그니처
+  [key: string]: unknown;
+  content: { type: "text"; text: string }[];
+  isError?: boolean;
+}
+
+function parsePayload(result: TextResult): Payload | undefined {
+  const text = result.content[0]?.text;
+  if (typeof text !== "string") return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Payload) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function toResult(payload: Payload, isError: boolean): TextResult {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(payload) }],
+    ...(isError ? { isError: true } : {}),
+  };
+}
+
+/** 핸들러 결과를 봉투로 감싼다. JSON 객체가 아니면 그대로 돌려준다. */
+export function finalize(
+  meta: ToolMeta,
+  config: AppConfig,
+  args: Readonly<Record<string, unknown>>,
+  result: TextResult,
+  truncated: boolean = false,
+): TextResult {
+  const payload = parsePayload(result);
+  if (!payload) return result;
+  if (result.isError) return toResult(wrapError(payload), true);
+
+  const keyless = (meta.usesAssemblyKey ?? true) && !hasAssemblyKey(config);
+  return toResult(
+    wrapSuccess(payload, { keyless, truncated, hints: hintsFor(meta.name, args, payload, config.profile) }),
+    false,
+  );
+}
+
+export function registerAssemblyTool<Shape extends ZodRawShape>(
+  server: McpServer,
+  config: AppConfig,
+  meta: ToolMeta,
+  schema: Shape,
+  // SDK가 추론한 인자 타입을 그대로 받기 위해 느슨하게 둔다
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  handler: (args: any, extra: any) => Promise<TextResult>,
+): void {
+  server.registerTool(
+    meta.name,
+    {
+      title: meta.title,
+      description: meta.description,
+      inputSchema: schema,
+      annotations: {
+        title: meta.title,
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
+    },
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (async (rawArgs: Record<string, unknown>, extra: unknown) => {
+      const args = normalizeArgs(rawArgs);
+      try {
+        const noted = await runWithRequestNotes(() => handler(args, extra));
+        return finalize(meta, config, args, noted.result, noted.truncated);
+      } catch (err: unknown) {
+        return finalize(meta, config, args, formatToolError(err));
+      }
+    }) as any,
+  );
+}

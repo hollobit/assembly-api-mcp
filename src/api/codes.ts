@@ -42,9 +42,9 @@ export const API_CODES = {
   BILL_LAW_COMMITTEE_CONF: "BILLLWJUDGECONF",
 
   // ── 표결 ────────────────────────────────────
-  /** 의안별 표결현황 (AGE 필요, 1,352건@22대) */
+  /** 의안별 표결현황 — 표결이 이뤄진 모든 종류의 안건 (AGE 필요) */
   VOTE_BY_BILL: "ncocpgfiaoituanbr",
-  /** 본회의 표결정보 (AGE 필요, 1,315건@22대) */
+  /** 본회의 처리안건_법률안 (AGE 필요). 표결 없이 처리된 안건도 포함 */
   VOTE_PLENARY: "nwbpacrgavhjryiph",
 
   // ── 의안 통계 ──────────────────────────────────
@@ -60,12 +60,14 @@ export const API_CODES = {
   BILL_STATS_LAW_DIV: "BILLCNTLAWDIV",
 
   // ── 본회의 처리안건 ────────────────────────────
-  /** 본회의 처리안건_법률안 */
-  PLENARY_LAW: "nkalemivaqmoibxro",
+  /** 본회의 처리안건_법률안 (VOTE_PLENARY와 같은 API) */
+  PLENARY_LAW: "nwbpacrgavhjryiph",
   /** 본회의 처리안건_예산안 */
-  PLENARY_BUDGET: "nbslryaradshbpbpm",
+  PLENARY_BUDGET: "nzgjnvnraowulzqwl",
+  /** 본회의 처리안건_결산 */
+  PLENARY_SETTLEMENT: "nkalemivaqmoibxro",
   /** 본회의 처리안건_기타 */
-  PLENARY_ETC: "nzgjnvnraowulzqwl",
+  PLENARY_ETC: "nbslryaradshbpbpm",
 
   // ── 일정 ────────────────────────────────────
   /** 국회일정 통합 API (90,201건, AGE 불필요) */
@@ -94,7 +96,7 @@ export const API_CODES = {
   COMMITTEE_MEMBERS: "nktulghcadyhmiqxi",
 
   // ── 청원 ────────────────────────────────────
-  /** 청원 계류현황 (276건, AGE 불필요) */
+  /** 청원 계류현황 (AGE 불필요) */
   PETITION_PENDING: "nvqbafvaajdiqhehi",
   /** 청원 접수목록 (ERACO 필요, 예: "제22대") */
   PETITION_LIST: "PTTRCP",
@@ -108,7 +110,7 @@ export const API_CODES = {
   LEGISLATION_CLOSED: "nohgwtzsamojdozky",
 
   // ── 메타 ────────────────────────────────────
-  /** OPEN API 전체 현황 (276건) */
+  /** OPEN API 전체 현황 */
   META_API_LIST: "OPENSRVAPI",
   /** 국회의원 정보 통합 API (3,286건) */
   MEMBER_ALL: "ALLNAMEMBER",
@@ -117,15 +119,15 @@ export const API_CODES = {
 
   // ── 입법조사처 ─────────────────────────────────
   /** 입법조사처 보고서 */
-  RESEARCH_REPORTS: "naaborihbkorknasp",
+  RESEARCH_REPORTS: "ALLNARSPBLM",
 
   // ── 기타 ────────────────────────────────────
   /** 최근 본회의 부의안건 */
   RECENT_PLENARY_BILLS: "nxjuyqnxadtotdrbw",
   /** 국회도서관 자료검색 */
-  LIBRARY_SEARCH: "nywrpgoaatcpoqbiy",
+  LIBRARY_SEARCH: "ALLNANETPBLM",
   /** 예산정책처 분석자료 */
-  BUDGET_ANALYSIS: "OZN379001174FW17905",
+  BUDGET_ANALYSIS: "ALLNABOPBLM",
 
   // ── 자동 발굴 코드 ─────────────────────────────────
   // 보고서ㆍ발간물>국회예산정책처

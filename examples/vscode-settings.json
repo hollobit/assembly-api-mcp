@@ -1,12 +1,12 @@
 {
-  "mcp": {
-    "servers": {
-      "assembly-api": {
-        "command": "node",
-        "args": ["path/to/assembly-api/dist/index.js"],
-        "env": {
-          "ASSEMBLY_API_KEY": "your-api-key-here"
-        }
+  "servers": {
+    "assembly-api": {
+      "command": "npx",
+      "args": ["-y", "assembly-api-mcp"],
+      "env": {
+        "ASSEMBLY_API_KEY": "YOUR_API_KEY",
+        "MCP_TRANSPORT": "stdio",
+        "MCP_PROFILE": "lite"
       }
     }
   }

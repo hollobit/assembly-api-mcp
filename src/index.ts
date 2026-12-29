@@ -8,7 +8,7 @@
 
 import "dotenv/config";
 import { createServer } from "./server.js";
-import { loadConfig, loadRemoteConfig } from "./config.js";
+import { API_KEY_GUIDE, KEYLESS_ROW_LIMIT, hasAssemblyKey, loadConfig, loadRemoteConfig } from "./config.js";
 
 async function main(): Promise<void> {
   // 서브커맨드 감지
@@ -17,7 +17,13 @@ async function main(): Promise<void> {
   // setup 명령: npx assembly-api-mcp setup
   if (command === "setup") {
     const { runSetup } = await import("./setup.js");
-    await runSetup();
+    try {
+      await runSetup();
+    } catch (err: unknown) {
+      // 사용자 입력 오류는 스택 없이 한 줄로 알린다
+      process.stderr.write(`설치 실패: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.exitCode = 1;
+    }
     return;
   }
 
@@ -43,6 +49,12 @@ async function main(): Promise<void> {
       );
     } else {
       process.stderr.write("[assembly-api-mcp] MCP 서버가 시작되었습니다.\n");
+      if (!hasAssemblyKey(config)) {
+        process.stderr.write(
+          `[assembly-api-mcp] ASSEMBLY_API_KEY가 없어 체험 모드로 동작합니다 (호출당 ${String(KEYLESS_ROW_LIMIT)}건).\n` +
+            `[assembly-api-mcp] 인증키 발급: ${API_KEY_GUIDE}\n`,
+        );
+      }
     }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

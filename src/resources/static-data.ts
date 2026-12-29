@@ -9,8 +9,7 @@
 
 import { type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type AppConfig } from "../config.js";
-import { createApiClient } from "../api/client.js";
-import { API_CODES } from "../api/codes.js";
+import { allCatalogEntries } from "../api/catalog.js";
 
 // ---------------------------------------------------------------------------
 // Static data (22대 국회 기준)
@@ -62,28 +61,22 @@ export function registerResources(
   server: McpServer,
   config: AppConfig,
 ): void {
-  // 동적 리소스: API 카탈로그 (OPENSRVAPI 호출)
-  const api = createApiClient(config);
 
   server.resource(
     "api-catalog",
     "assembly://api-catalog",
     {
-      description: "국회 열린데이터 276개 API 전체 목록 (OPENSRVAPI에서 동적으로 조회)",
+      description: "국회 열린데이터 전체 API 목록 (호출 코드·필수 인자 포함)",
       mimeType: "application/json",
     },
     async () => {
-      const result = await api.fetchOpenAssembly(
-        API_CODES.META_API_LIST,
-        { pSize: 300 },
-      );
-
-      const catalog = result.rows.map((row) => ({
-        INF_ID: row.INF_ID,
-        INF_NM: row.INF_NM,
-        CATE_NM: row.CATE_NM,
-        ORG_NM: row.ORG_NM,
-        INF_EXP: row.INF_EXP,
+      // 내장 카탈로그 사용: 호출 코드와 필수 인자를 함께 제공한다 (네트워크 호출 없음)
+      const entries = allCatalogEntries().filter((e) => e.code !== null);
+      const catalog = entries.map((e) => ({
+        api_code: e.code,
+        name: e.name,
+        category: e.category,
+        required: e.params.filter((p) => p.required).map((p) => p.name),
       }));
 
       return {
@@ -93,7 +86,7 @@ export function registerResources(
           text: JSON.stringify(
             {
               description: "국회 열린데이터 API 전체 목록",
-              totalCount: result.totalCount,
+              totalCount: catalog.length,
               apis: catalog,
             },
             null,
@@ -124,7 +117,7 @@ export function registerResources(
               tools: [
                 {
                   name: "assembly_member",
-                  description: "의원 검색+분석. 이름 1건이면 자동 상세+발의+표결 분석",
+                  description: "의원 검색+분석. 1명이면 인적사항 상세, analyze=true면 발의·표결·경력 종합 분석",
                   example: { name: "이해민", analyze: true },
                 },
                 {
@@ -144,7 +137,7 @@ export function registerResources(
                 },
                 {
                   name: "discover_apis",
-                  description: "276개 국회 API 검색",
+                  description: "전체 국회 API 검색 — 호출 코드와 필수 인자 반환",
                   example: { keyword: "예산" },
                 },
                 {
@@ -156,12 +149,13 @@ export function registerResources(
             },
             full: {
               description: "Full 프로필 (11개 도구) — Lite 6개 + 심층 5개",
-              toolCount: 10,
+              toolCount: 11,
               additionalTools: [
                 "bill_detail — 의안 1건의 모든 정보 (상세+심사+이력+제안자+회의)",
                 "committee_detail — 위원회 상세 + 위원명단",
                 "petition_detail — 청원 상세 조회",
-                "research_data — 도서관+입법조사처+예산정책처 통합 검색",
+                "research_data — 도서관+입법조사처+예산정책처+발간물+미래연구원 통합 검색",
+                "get_nabo — 국회예산정책처 보고서·정기간행물·채용정보",
               ],
             },
             tips: [

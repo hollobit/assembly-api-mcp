@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-29
+
+"쉬운 설치, 믿을 수 있는 응답" 릴리스. 도구 이름과 Lite 6개 / Full 11개 구성은 그대로입니다. 응답 형식과 REST API 응답이 바뀌었으니 [MIGRATION.md](../MIGRATION.md#v07--v10)를 확인하세요.
+
+### Fixed
+- **서버 비정상 종료** — 캐시 사용 중 API 호출이 실패하면 처리되지 않은 거부(unhandled rejection)로 프로세스가 종료되던 문제
+- **오류가 "0건"으로 보이던 문제** — 열린국회정보의 오류 응답(`ERROR-290` 인증키, `ERROR-300` 필수 인자 누락, `ERROR-310` 없는 API 등)을 성공으로 처리하던 문제. 이제 원인과 해결 방법이 담긴 오류로 반환
+- **`sample` 키** — 열린국회정보가 더 이상 받지 않는 `sample` 키를 기본값으로 보내 모든 호출이 실패하던 문제. 키가 없으면 체험 모드(호출당 5건)로 동작
+- **assembly_bill** — 의안 상세가 대부분 `null`이던 문제, 의안번호(예: `2223695`)로 조회 불가, 통계(`mode=stats`) 5종이 0건, 위원회 계류법률안 조회 실패
+- **bill_detail** — 심사경과·이력이 비어 있던 문제, 발의자·회의·회의록·표결 조회
+- **assembly_session** — 일정 기간 조회가 0건(최근 100건만 훑던 방식), 의안별 표결에 찬반 집계·의원별 표결 누락, 회의록이 안건 단위로 중복 반환, 국정감사 등 회의록 목록이 빈 객체
+- **assembly_member** — 영문 조회가 빈 객체, 역대 국회(`scope=history`) 조회 실패, 종합 분석의 표결이 의원 본인 표결이 아니던 문제, 의원 청원·발언영상·의정보고서 조회 실패
+- **research_data** — 존재하지 않는 API 코드 3종 사용, 검색어가 무시되던 문제
+- **petition_detail / assembly_org(petition)** — 통계 0건, `status=all` 키워드 검색 0건, 상세 필드 불일치
+- **assembly_org** — 입법예고 검색이 첫 페이지 안에서만 걸러지던 문제, 입법센터 `page_size` 무시, 보도자료 HTML 잔재
+- **discover_apis** — 호출할 수 없는 `INF_ID`만 반환하던 문제, `page_size`가 검색 범위를 줄이던 문제
+- `total`이 "반환 건수"였던 곳을 실제 전체 건수로 수정
+- NABO 디버그 로그에 인증키가 남던 문제
+- **본회의 처리안건 API 코드** — 법률안·예산안·결산·기타 코드가 서로 뒤바뀌어 `vote_type`이 다른 종류의 안건을 반환하던 문제
+- 역대 의원 검색에서 `age` 조건이 첫 페이지 안에서만 적용되던 문제, 이전 대수 의안·청원 번호 조회가 현재 대수로 고정되던 문제
+- 달력에 없는 날짜(`2026-13`, `2026-02-30`)를 조용히 받아들이던 문제
+
+### Added
+- **내장 API 카탈로그** — 공식 명세서에서 추출한 281개 API의 호출 코드·필수/선택 인자·출력 필드 (`scripts/build-catalog.ts`로 갱신)
+- **discover_apis** — `api_code`를 주면 인자 설명·예시·출력 필드 상세 반환
+- **query_assembly** — 호출 전에 필수 인자 누락을 알려 줌
+- **키 없이 시작** — `ASSEMBLY_API_KEY` 없이도 서버가 시작됨 (체험 모드, 호출당 5건, `status: "LIMITED"`)
+- **응답 봉투** — 모든 도구 응답에 `status`(`OK`/`NOT_FOUND`/`LIMITED`/`INCOMPLETE`/오류 코드), `returned`, `notice`, `hint`(결과가 없거나 오류일 때 해결 방법), `next`(이어서 쓸 호출), `truncated`(약 40,000자 초과 시 줄인 내역)
+- **입력 정규화** — 정당·위원회 약칭(민주당, 법사위), "박주민 의원", "제2223695호", 날짜 표기(20261229, 2026.12.29, 오늘, 이번주, 이번달)
+- **서버 안내문과 annotation** — MCP `instructions`로 도구 선택 방법 전달, 모든 도구에 `title`·`readOnlyHint`
+- **Claude Code 플러그인** — `/plugin marketplace add hollobit/assembly-api-mcp` (원격 서버 연결 + 사용 안내 skill)
+- **설치 마법사 개선** — `setup --yes --key … --client …` 비대화형 설치, Cursor·Windsurf·Gemini CLI·Codex 지원, 키 검증, 설정 백업
+- **원격 서버 헤더 인증** — `apikey` / `x-api-key` / `Authorization: Bearer` (URL `?key=`도 계속 지원)
+- **MCP Registry 등록 파일** `server.json`, 버전 일치 검사 `scripts/check-versions.mjs` (CI)
+- **assembly_bill** — `keyword`(= `bill_name`), `stats_detail`
+- REST `/api/org` 추가, `/api/legislation/notices`를 Lite에서도 제공
+- 응답 문자열 정리 — HTML 엔티티·태그·CDATA·CRLF 제거
+- 오류 코드 세분화 — `AUTH_ERROR`, `MISSING_PARAMETER`, `INVALID_PARAMETER`, `UNKNOWN_API`, `RATE_LIMITED`, `UPSTREAM_ERROR`, `REQUEST_TIMEOUT`, `NETWORK_ERROR`
+
+### Changed
+- 일정 조회에서 날짜를 생략하면 "오늘부터 2주"를 반환 (기존: 최신 등록순 일부)
+- 의원 1명 검색 시 인적사항만 반환하고, 의정활동은 `analyze=true`일 때만 조회 (응답 크기 약 13,000자 → 1,500자)
+- 일부 응답의 항목 이름이 실제 데이터에 맞게 바뀜 (예: 표결 상세 `member_votes`, 회의록 `안건` 배열). 자세한 내용은 [MIGRATION.md](../MIGRATION.md)
+- `zod`를 직접 의존성으로 선언, 버전 문자열 단일 출처(`src/version.ts`)
+- **REST API** — MCP 도구와 같은 핸들러를 사용. 쿼리 인자는 도구 인자와 같고, 응답은 `{success, data: {status, …}}`, 오류는 종류에 맞는 HTTP 상태(400/401/404/429/502/504). `/openapi.json`은 도구 스키마에서 생성
+- 표결 목록 기본값이 "의안별 표결현황"(표결이 이뤄진 모든 안건)으로 바뀜. 종류별 목록은 `vote_type`
+- `assembly_bill(mode="stats")` 기본 응답을 총괄·발의주체별로 줄임 (전체는 `stats_detail=true`)
+- `assembly_org(type="lawmaking", keyword=…)`가 입법현황을 법령명으로 검색 (기존: 입법계획)
+- 오류 응답에 `status` 추가 (`code`는 같은 값으로 유지)
+
+### Removed
+- 어디서도 쓰지 않던 옛 도구 모듈 21개 파일과 REST 전용 중복 핸들러(`src/openapi/handlers.ts`)
+- `fly.toml`의 `ASSEMBLY_API_KEY = 'sample'`
+
 ## [0.7.0] - 2026-04-12
 
 ### Added
@@ -14,7 +68,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **get_nabo MCP 도구** (Full 프로필) — `type=report|periodical|recruitments`
 - **REST API `/api/nabo`** — Full 프로필에서 HTTP로 NABO 데이터 접근
 - **도구 수 변경** — Lite 유지 (6개), Full 10개 → **11개** (+get_nabo)
-- **API 소스 3개** —国会 + lawmaking + NABO
+- **API 소스 3개** — 국회 + lawmaking + NABO
 - **API 커버 287개** (276개국회 + 8 국민참여입법센터 + 3개 NABO)
 - [docs/legislative-lifecycle.md](legislative-lifecycle.md) 입법 라이프사이클 완전 가이드
 
@@ -40,7 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **271개 API 코드 일괄 발굴** (98.2%) — 자동 발굴 스크립트로 276개 중 271개 코드 확인
 - **107개 API 전용 도구 통합** (39% 커버율) — Tier 1~3 단계적 통합 완료
 - **ALLBILL 의안정보 통합 API** — 의안 심사경과(소관위→법사위→본회의→공포) 자동 포함
-- **역대国会 데이터** — `assembly_member(scope="history")`로 역대 의원/선거/의장 13개 API 접근
+- **역대 국회 데이터** — `assembly_member(scope="history")`로 역대 의원/선거/의장 13개 API 접근
 - **국정감시 확장** — 국정조사/시정연설/인사청문/토론회 회의록 + 결과보고서
 - **영문 API 지원** — 4개 도구에 `lang="en"` 파라미터
 - **보도자료/연구자료 확장** — `assembly_org(type="press")`, `research_data(source="future")`
@@ -60,7 +114,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lite 프로필: 23개 → 6개 도구 (토큰 73% 절감)
 
 ### Migration Required
-v0.3에서 업그레이드하는 경우: [MIGRATION.md](MIGRATION.md)参照
+v0.3에서 업그레이드하는 경우: [MIGRATION.md](MIGRATION.md) 참조
 
 ## [0.3.0] - 2026-04-07
 
@@ -73,12 +127,12 @@ v0.3에서 업그레이드하는 경우: [MIGRATION.md](MIGRATION.md)参照
 
 ## Upgrade Guide
 
-### v0.4.0 이상へのアップグレード
+### v0.4.0 이상으로 업그레이드
 
-v0.4.0以降、ツールの名前が変更になりました。
-v0.3からの迁移は[MIGRATION.md](MIGRATION.md)を参照してください。
+v0.4.0부터 도구 이름이 바뀌었습니다.
+v0.3에서 옮겨 오는 경우 [MIGRATION.md](MIGRATION.md)를 참고하세요.
 
-### Latest Versionへのアップグレード
+### 최신 버전으로 업그레이드
 
 ```bash
 git pull origin main

@@ -1,10 +1,84 @@
-# Migration Guide: v0.3 → v0.4+
+# Migration Guide
+
+- [v0.7 → v1.0](#v07--v10) — 응답 형식, 인증키, REST API
+- [v0.3 → v0.4](#v03--v04) — 도구 이름 통합
+
+## v0.7 → v1.0
+
+도구 이름, 인자 이름, Lite 6개 / Full 11개 구성은 그대로입니다. **설정을 바꾸지 않아도 계속 동작합니다.** 응답을 직접 파싱하는 코드가 있다면 아래를 확인하세요.
+
+### 누가 영향을 받나
+
+| 사용 방식 | 영향 | 할 일 |
+|---|---|---|
+| AI 클라이언트에서 대화로 사용 | 없음 | 없음 (더 정확한 답을 받습니다) |
+| `sample` 키로 사용 | 열린국회정보가 `sample` 키를 더 이상 받지 않아 0.7에서는 모든 호출이 실패했습니다 | 설정에서 `ASSEMBLY_API_KEY`를 지우면 체험 모드(5건), 발급받은 키를 넣으면 전체 조회 |
+| 원격 URL `…/mcp?key=…&profile=…` | 없음 (`profile=lite`·`profile=full` 모두 유지) | 선택: 키를 URL 대신 `apikey` 헤더로 옮기면 접속 기록에 키가 남지 않습니다 |
+| MCP 응답 JSON을 직접 파싱 | 있음 | 아래 "응답 형식" |
+| REST API (`/api/*`) 사용, GPTs Actions | 있음 | 아래 "REST API". `/openapi.json`을 다시 가져오세요 |
+
+### 인증키
+
+- 키가 없어도 서버가 시작됩니다. 호출당 5건만 받고 응답에 `status: "LIMITED"`와 안내가 붙습니다.
+- `ASSEMBLY_API_KEY=sample`은 "키 없음"으로 취급합니다.
+
+### 응답 형식
+
+모든 응답 맨 앞에 `status`가 붙고, 필요할 때 `returned` / `notice` / `hint` / `next` / `truncated`가 추가됩니다. 기존 항목(`total`, `items` 등)은 그대로입니다.
+
+```jsonc
+// 성공
+{ "status": "OK", "total": 96, "returned": 20, "items": [ … ], "next": ["상세·심사경과: assembly_bill(bill_id=\"2224345\")"] }
+// 결과 없음
+{ "status": "NOT_FOUND", "total": 0, "items": [], "hint": "bill_name을 더 짧은 핵심어로 …" }
+// 오류 (isError: true)
+{ "status": "MISSING_PARAMETER", "code": "MISSING_PARAMETER", "error": "필수 인자가 빠졌습니다: ERACO", "hint": "…" }
+```
+
+| 바뀐 점 | 이전 | 현재 |
+|---|---|---|
+| 오류 구분 | `code` | `status` (`code`도 같은 값으로 남아 있음) |
+| 열린국회정보 오류 | `total: 0`으로 보임 | 오류 응답 (`AUTH_ERROR`, `UPSTREAM_ERROR` 등) |
+| `total` | 일부 도구에서 "이번에 받은 건수" | 조건에 맞는 전체 건수. 받은 건수는 `returned` |
+| 청원 목록의 `status` (pending 등) | `status` | `filter` (봉투의 `status`와 겹치지 않도록) |
+| 문자열 | HTML 태그·엔티티 포함 | 정리된 텍스트 |
+| 긴 응답 | 그대로 | 약 40,000자를 넘으면 가장 큰 목록을 줄이고 `truncated`에 표시 |
+
+도구별로 달라진 항목:
+
+| 도구 | 변경 |
+|---|---|
+| `assembly_member` | 1명 검색 시 `{total: 1, member: {…}}`만 반환. 발의법안·표결 등은 `analyze=true`일 때 (`bills`, `recent_votes`, `career`, `committee_career`, `sns`, `reports`, `speeches`, `petitions`) |
+| `assembly_bill` | 상세·목록 항목이 한글 키로 통일(의안ID, 의안번호, 의안명, 제안자, 소관위원회, 처리상태 …). `mode="stats"`는 총괄·발의주체별만, 전체는 `stats_detail=true` |
+| `assembly_session` | 일정: 날짜 생략 시 오늘부터 2주, `period` 포함. 표결: `bill_id`를 주면 `items`(집계) + `member_votes`(집계·정당별·반대/기권/불참 명단), 목록 기본값은 표결이 이뤄진 모든 안건. 회의록: 회의 단위로 묶어 `안건` 배열 |
+| `bill_detail` | `fields`: `detail`, `lifecycle`, `proposers`, `meetings`, `minutes`, `vote`, `budget` (이전 `review`, `history`는 `lifecycle`로 처리) |
+| `research_data` | 기관별 섹션(`library`, `research`, `budget`, `publications`, `future`) + 합계 `total` |
+| `petition_detail` | `mode="stats"` → `summary`(접수·채택·계류) + 위원회별 `items` |
+| `discover_apis` | `items[].api_code`(바로 호출 가능한 코드), `required`, `optional`. `total`은 카탈로그 전체 수, 검색 결과 수는 `matched` |
+| `assembly_org` | `type="lawmaking"` + `keyword`는 입법현황을 법령명으로 검색 (입법계획은 `srch_txt` 또는 `lm_pln_yy`) |
+
+### REST API
+
+경로는 그대로이며, 내부에서 MCP 도구를 그대로 부릅니다.
+
+- 쿼리 인자 이름이 MCP 도구 인자와 같아졌습니다 (예: `/api/bills?bill_name=…` 또는 `keyword=…`, `/api/votes?bill_id=…`).
+- 응답: `{"success": true, "data": { "status": "OK", … }}`. 이전의 `meta`는 없어지고 `data.total` / `data.returned`를 씁니다.
+- 오류: `{"success": false, "status": "…", "error": "…", "hint": "…"}` + HTTP 400(인자) / 401(인증키) / 404(없는 API) / 429(한도) / 502·504(국회 서버).
+- `key`는 선택입니다. 헤더 `apikey`로도 보낼 수 있습니다.
+- `/api/bills/review`, `/api/bills/history`는 `bill_id`가 필요하며 `bill_detail`의 `lifecycle`을 반환합니다.
+- 새 경로 `/api/org`. `/api/legislation/notices`는 Lite에서도 쓸 수 있습니다.
+
+### 소스를 직접 가져다 쓰는 경우
+
+쓰이지 않던 옛 모듈(`src/tools/bills.ts`, `src/tools/lite/chains.ts` 등 21개)과 `src/openapi/handlers.ts`, `src/tools/index.ts`, `src/api/index.ts`를 삭제했습니다. 도구 등록은 `src/tools/register-all.ts`의 `registerAllTools`, MCP 없이 도구를 부르려면 `src/services/tool-runner.ts`의 `createToolRunner`를 쓰세요.
+
+## v0.3 → v0.4
 
 v0.4.0에서 도구 이름이 전면 변경되었습니다. v0.3에서 사용하던 도구 이름을 새 이름으로 대체해야 합니다.
 
-## 도구 이름 변경对照表
+### 도구 이름 변경 대조표
 
-| v0.3 (旧) | v0.4+ (新) | 비고 |
+| v0.3 (이전) | v0.4+ (현재) | 비고 |
 |-----------|-----------|------|
 | `search_members` | `assembly_member` | 검색 + 분석 통합 |
 | `analyze_legislator` | `assembly_member` | 통합됨 |
@@ -24,7 +98,7 @@ v0.4.0에서 도구 이름이 전면 변경되었습니다. v0.3에서 사용하
 | `search_research_reports` | `research_data` | (Full 프로필, 통합됨) |
 | `get_budget_analysis` | `research_data` | (Full 프로필, 통합됨) |
 
-## 예시: v0.3 → v0.4+ 마이그레이션
+### 예시: v0.3 → v0.4+ 마이그레이션
 
 ### Before (v0.3)
 
@@ -44,7 +118,7 @@ v0.4.0에서 도구 이름이 전면 변경되었습니다. v0.3에서 사용하
 }
 ```
 
-## Lite 프로필 기본값 변경
+### Lite 프로필 기본값 변경
 
 Lite 프로필의 기본값이 변경되었습니다:
 
@@ -53,7 +127,7 @@ Lite 프로필의 기본값이 변경되었습니다:
 | 기본 프로필 | 없음 | `lite` | Lite/Full 명시적 선택 |
 | age 기본값 | 21 | 22 | 현재 대수 기본 |
 
-## 파라미터 변경
+### 파라미터 변경
 
 | 도구 | 파라미터 변경 |
 |------|------------|
@@ -61,7 +135,7 @@ Lite 프로필의 기본값이 변경되었습니다:
 | `assembly_session` | `type` 파라미터로 schedule/meeting/vote 전환 |
 | `assembly_org` | `type` 파라미터로 committee/petition/legislation_notice 전환 |
 
-## 새 프로필 시스템
+### 새 프로필 시스템
 
 v0.4+에서는 Lite/Full 두 가지 프로필이 있습니다:
 
@@ -96,7 +170,7 @@ Lite 6개 + Full 전용 5개:
 | `research_data` | 연구자료 통합 |
 | `get_nabo` | NABO 보고서/정기간행물 |
 
-## 자동 검증
+### 자동 검증
 
 마이그레이션 후 다음 명령으로 동작을 확인할 수 있습니다:
 
@@ -106,6 +180,6 @@ npx tsx src/cli.ts test
 npx tsx src/cli.ts members --name 이임장
 ```
 
-## 도움이 필요한 경우
+### 도움이 필요한 경우
 
-문제가 있으면 [GitHub Issues](https://github.com/hollobit/assembly-api-mcp/issues/new/choose)에報告してください。
+문제가 있으면 [GitHub Issues](https://github.com/hollobit/assembly-api-mcp/issues/new/choose)에 알려주세요.

@@ -1,0 +1,219 @@
+/**
+ * 도구별 다음 단계 안내
+ *
+ * 결과가 있으면 이어서 쓸 만한 호출(next)을, 없으면 조건을 바꾸는 방법(notFound)을 알려 준다.
+ * 실제 결과에서 꺼낸 값(의안ID, 이름 등)을 넣어 그대로 호출할 수 있게 한다.
+ */
+
+import { type Hints, type Payload } from "./envelope.js";
+
+type Args = Readonly<Record<string, unknown>>;
+
+/** page_size를 주지 않았을 때 도구들이 쓰는 기본 쪽 크기 */
+const DEFAULT_PAGE_SIZE = 20;
+/** 도구들이 받아들이는 최대 쪽 크기 */
+const MAX_PAGE_SIZE = 100;
+type Hinter = (args: Args, payload: Payload, profile: "lite" | "full") => Hints;
+
+function firstItem(payload: Payload): Record<string, unknown> | undefined {
+  const items = payload.items;
+  return Array.isArray(items) && items.length > 0 ? (items[0] as Record<string, unknown>) : undefined;
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function morePages(args: Args, payload: Payload): readonly string[] {
+  const total = typeof payload.total === "number" ? payload.total : 0;
+  const returned = Array.isArray(payload.items) ? payload.items.length : 0;
+  const page = typeof args.page === "number" ? args.page : 1;
+  // 마지막 쪽은 행이 적게 오므로 받은 건수가 아니라 쪽 크기로 계산한다
+  const pageSize = typeof args.page_size === "number"
+    ? Math.min(args.page_size, MAX_PAGE_SIZE)
+    : Math.max(returned, DEFAULT_PAGE_SIZE);
+  const seen = (page - 1) * pageSize + returned;
+  return returned > 0 && total > seen ? [`다음 페이지: page=${String(page + 1)}`] : [];
+}
+
+const memberHints: Hinter = (args, payload) => {
+  const notFound = "이름 일부만 넣거나 다른 조건(party, district, committee)으로 검색하세요. 전직 의원은 scope=\"history\"로 찾습니다.";
+  if (payload.scope === "history") {
+    return {
+      next: morePages(args, payload),
+      notFound: "역대 의원은 당시 정당명으로 검색됩니다(예: 평화민주당). 조건을 줄이거나 age(대수)를 빼 보세요.",
+    };
+  }
+  if (payload.mode === "party_stats" || payload.lang === "en") {
+    return { next: morePages(args, payload), notFound };
+  }
+  const member = payload.member as Record<string, unknown> | undefined;
+  const name = text(member?.["이름"]);
+  if (name && payload.bills === undefined) {
+    return {
+      next: [
+        `의정활동 분석: assembly_member(name="${name}", analyze=true)`,
+        `발의 법안: assembly_bill(proposer="${name}")`,
+      ],
+      notFound,
+    };
+  }
+  if (name) {
+    return { next: [`발의 법안 더 보기: assembly_bill(proposer="${name}")`, "법안 상세: assembly_bill(bill_id=의안번호)"], notFound };
+  }
+  return {
+    next: ["의원 1명 상세: assembly_member(name=이름)", ...morePages(args, payload)],
+    notFound,
+  };
+};
+
+const billHints: Hinter = (args, payload, profile) => {
+  const notFound = "bill_name을 더 짧은 핵심어로 바꾸거나, status(pending/processed/all)와 age(대수)를 조정하세요.";
+  const item = firstItem(payload);
+  if (args.bill_id && item) {
+    const ref = text(item["의안번호"]) ?? text(item["의안ID"]) ?? String(args.bill_id);
+    return {
+      next: [
+        `본회의 표결(찬반·의원별): assembly_session(type="vote", bill_id="${ref}")`,
+        ...(profile === "full"
+          ? [`발의자·회의록·표결 한 번에: bill_detail(bill_id="${ref}", fields=["proposers","meetings","minutes","vote"])`]
+          : []),
+      ],
+      notFound: "의안ID(PRC_…) 또는 의안번호(예: 2223695)를 확인하세요. assembly_bill(bill_name=…)로 먼저 검색할 수 있습니다.",
+    };
+  }
+  if (args.mode === "stats") return { notFound };
+  const ref = text(item?.["의안번호"]) ?? text(item?.["billNo"]);
+  return {
+    next: [
+      ...(ref ? [`상세·심사경과: assembly_bill(bill_id="${ref}")`] : []),
+      ...morePages(args, payload),
+    ],
+    notFound,
+  };
+};
+
+const sessionHints: Hinter = (args, payload) => {
+  const item = firstItem(payload);
+  switch (payload.mode) {
+    case "schedule":
+      return {
+        next: ["기간 지정: date_from, date_to (예: date_from=\"이번주\", date_to=\"이번주\")", "위원회별: committee=\"법사위\"", ...morePages(args, payload)],
+        notFound: "해당 기간에 일정이 없습니다. date_from/date_to로 기간을 넓히거나 committee·keyword 조건을 빼 보세요.",
+      };
+    case "meeting": {
+      const confId = text(item?.["회의록ID"]);
+      return {
+        next: [
+          ...(confId && !args.conf_id ? [`회의록 상세(안건·의안): assembly_session(conf_id="${confId}")`] : []),
+          ...morePages(args, payload),
+        ],
+        notFound: "date_from을 다른 연도나 월(YYYY, YYYY-MM)로 바꾸거나 committee·keyword 조건을 줄이세요. meeting_type으로 본회의·국정감사 등을 고를 수 있습니다.",
+      };
+    }
+    default: {
+      const ref = text(item?.["의안번호"]);
+      return {
+        next: args.bill_id
+          ? [`법안 상세: assembly_bill(bill_id="${String(args.bill_id)}")`]
+          : [...(ref ? [`찬반·의원별 표결: assembly_session(type="vote", bill_id="${ref}")`] : []), ...morePages(args, payload)],
+        notFound: args.bill_id
+          ? "이 의안은 본회의 표결 기록이 없습니다(아직 표결 전이거나 표결 없이 처리). assembly_bill(bill_id=…)로 처리상태를 확인하세요."
+          : "age(대수)나 vote_type을 바꿔 보세요.",
+      };
+    }
+  }
+};
+
+const orgHints: Hinter = (args, payload, profile) => {
+  const item = firstItem(payload);
+  switch (payload.type) {
+    case "petition": {
+      const ref = text(item?.["청원번호"]);
+      return {
+        next: [...(ref && !args.petition_id ? [`청원 상세: assembly_org(petition_id="${ref}")`] : []), ...morePages(args, payload)],
+        notFound: "petition_status를 all로 바꾸거나 keyword를 줄여 보세요.",
+      };
+    }
+    case "committee": {
+      const name = text(item?.["위원회명"]);
+      return {
+        next: name
+          ? [
+              profile === "full" ? `위원 명단: committee_detail(committee_name="${name}", include_members=true)` : `위원 명단: assembly_org(committee_name="${name}", include_members=true)`,
+              `계류 법안: assembly_bill(committee="${name}", status="pending")`,
+            ]
+          : [],
+        notFound: "위원회 이름의 일부(예: 법제사법, 국토교통)나 약칭(법사위)으로 검색하세요.",
+      };
+    }
+    case "legislation_notice": {
+      const ref = text(item?.["의안번호"]);
+      return {
+        next: [...(ref ? [`법안 상세: assembly_bill(bill_id="${ref}")`] : []), ...morePages(args, payload)],
+        notFound: "진행 중인 입법예고만 조회됩니다. bill_name을 줄이거나 빼 보세요.",
+      };
+    }
+    default:
+      return { next: morePages(args, payload), notFound: "조건을 줄이거나 다른 type을 선택하세요." };
+  }
+};
+
+const discoverHints: Hinter = (args, payload) => {
+  const code = text(firstItem(payload)?.["api_code"]);
+  return {
+    next: code
+      ? args.api_code
+        ? [`호출: query_assembly(api_code="${code}", params={필수 인자})`]
+        : [`인자·출력 필드 확인: discover_apis(api_code="${code}")`, `호출: query_assembly(api_code="${code}", params={…})`]
+      : [],
+  };
+};
+
+const queryHints: Hinter = (args, payload) => ({
+  next: morePages(args, payload),
+  notFound: `조건에 맞는 자료가 없습니다. discover_apis(api_code="${String(args.api_code ?? "")}")로 인자 이름과 예시 값을 확인하세요.`,
+});
+
+const billDetailHints: Hinter = (args) => ({
+  next: [`의원별 표결: assembly_session(type="vote", bill_id="${String(args.bill_id ?? "")}")`],
+  notFound: "의안ID(PRC_…) 또는 의안번호를 확인하세요. assembly_bill(bill_name=…)로 먼저 검색할 수 있습니다.",
+});
+
+const petitionHints: Hinter = (args, payload) => {
+  const ref = text(firstItem(payload)?.["청원번호"]);
+  return {
+    next: [...(ref && !args.petition_id ? [`청원 상세: petition_detail(petition_id="${ref}")`] : []), ...morePages(args, payload)],
+    notFound: "status를 all로 바꾸거나 keyword를 줄여 보세요. 통계는 mode=\"stats\"입니다.",
+  };
+};
+
+const researchHints: Hinter = () => ({
+  next: ["기관 하나만: source=library|research|budget|publications|future", "더 보기: page=2"],
+  notFound: "제목에 들어 있는 단어로만 검색됩니다. 더 짧은 핵심어 하나로 다시 검색하세요.",
+});
+
+const HINTERS: Readonly<Record<string, Hinter>> = {
+  assembly_member: memberHints,
+  assembly_bill: billHints,
+  assembly_session: sessionHints,
+  assembly_org: orgHints,
+  discover_apis: discoverHints,
+  query_assembly: queryHints,
+  bill_detail: billDetailHints,
+  committee_detail: (args, payload) => ({
+    next: morePages(args, payload),
+    notFound: "위원회 이름의 일부(예: 법제사법)나 약칭(법사위)으로 검색하세요.",
+  }),
+  petition_detail: petitionHints,
+  research_data: researchHints,
+  get_nabo: (args, payload) => ({
+    next: morePages(args, payload),
+    notFound: "keyword를 줄이거나 type(report/periodical/recruitments)을 바꿔 보세요.",
+  }),
+};
+
+export function hintsFor(tool: string, args: Args, payload: Payload, profile: "lite" | "full"): Hints {
+  const hinter = HINTERS[tool];
+  return hinter ? hinter(args, payload, profile) : {};
+}

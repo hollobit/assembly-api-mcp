@@ -1,5 +1,5 @@
 /**
- * NABO 도구 —国会예산정책처 보고서/정기간행물/채용정보 조회
+ * NABO 도구 — 국회예산정책처 보고서/정기간행물/채용정보 조회
  *
  * MCP 도구:
  * - get_nabo: 보고서/정기간행물/채용정보 통합 검색 (Full 프로필)
@@ -11,6 +11,8 @@ import { z } from "zod";
 import { type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type AppConfig } from "../config.js";
 import { createNaboClient, type NaboApiType } from "../api/nabo.js";
+import { formatToolError } from "./helpers.js";
+import { registerAssemblyTool } from "./shared/register.js";
 
 export function registerNaboTools(
   server: McpServer,
@@ -26,9 +28,15 @@ export function registerNaboTools(
    * - periodical: NABO 정기간행물
    * - recruitments:nabO 채용공고
    */
-  server.tool(
-    "get_nabo",
-    "국회예산정책처(NABO) 보고서/정기간행물/채용정보를 검색합니다. type으로 대상을 선택하고, 검색어로 필터링할 수 있습니다.",
+  registerAssemblyTool(
+    server,
+    config,
+    {
+      name: "get_nabo",
+      title: "예산정책처 자료 검색",
+      description: "국회예산정책처(NABO) 보고서/정기간행물/채용정보를 검색합니다. type으로 대상을 선택하고, 검색어로 필터링할 수 있습니다.",
+      usesAssemblyKey: false,
+    },
     {
       type: z
         .enum(["report", "periodical", "recruitments"])
@@ -117,19 +125,7 @@ export function registerNaboTools(
           ],
         };
       } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        const code = message.includes("INVALID_KEY") || message.includes("NOT_APPROVED")
-          ? "AUTH_ERROR"
-          : message.includes("rate") || message.includes("제한")
-            ? "RATE_LIMIT"
-            : message.includes("timeout") || message.includes("ECONNREFUSED")
-              ? "NETWORK_ERROR"
-              : "UNKNOWN";
-
-        return {
-          content: [{ type: "text" as const, text: JSON.stringify({ error: message, code }) }],
-          isError: true,
-        };
+        return formatToolError(err);
       }
     },
   );
