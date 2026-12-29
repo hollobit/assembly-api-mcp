@@ -4,14 +4,9 @@
 
 import { type ApiClient } from "../../api/client.js";
 import { fetchAllRows, INCOMPLETE_NOTICE } from "../shared/fetch-all.js";
-import {
-  contains, finishMeetingList, inRange, meetingDay, NO_SECTION, sectionErrors, settle,
-  type Meeting, type Row, type Section,
-} from "./meeting-list.js";
+import { contains, finishMeetingList, inRange, meetingDay, type Meeting, type Row } from "./meeting-list.js";
 import { recordAges, recordRange, type DateRange } from "./meeting-period.js";
-
-/** 부가 보고서 최대 건수 */
-const MAX_REPORTS = 5;
+import { fetchRelated } from "./meeting-related.js";
 
 export interface RecordParams {
   readonly meeting_type?: string;
@@ -34,33 +29,6 @@ function formatRecordRow(row: Row): Meeting {
     차수: row.DGR ?? null,
     회의일: row.CONF_DT ?? null,
     회의록URL: row.DOWN_URL ?? null,
-  };
-}
-
-async function fetchExtraReports(
-  api: ApiClient,
-  meetingType: string,
-  eraco: string,
-  includeExplanations: boolean,
-): Promise<Record<string, unknown>> {
-  const size = { pSize: MAX_REPORTS };
-  const [audit, investigation, explanations] = await Promise.all([
-    meetingType === "국정감사" ? settle(api.fetchOpenAssembly("AUDITREPORTRESULT", size)) : NO_SECTION,
-    meetingType === "국정조사" ? settle(api.fetchOpenAssembly("INVESTREPORTRESULT", size)) : NO_SECTION,
-    includeExplanations
-      ? settle(api.fetchOpenAssembly("VCONFATTEXPLANLIST", { ERACO: eraco, ...size }))
-      : NO_SECTION,
-  ]);
-  // 앞의 몇 건만 싣는 부가 목록이다. 전체가 더 많으면 건수를 함께 적어 "이게 전부"로 읽히지 않게 한다.
-  const listed = (name: string, section: Section): Record<string, unknown> => ({
-    ...(section.rows.length > 0 ? { [name]: section.rows } : {}),
-    ...(section.total > section.rows.length ? { [`${name}_total`]: section.total } : {}),
-  });
-  return {
-    ...listed("audit_reports", audit),
-    ...listed("investigation_reports", investigation),
-    ...listed("explanations", explanations),
-    ...sectionErrors({ audit_reports: audit, investigation_reports: investigation, explanations }),
   };
 }
 
@@ -123,9 +91,7 @@ export async function handleRecordList(
     total: !complete && !filtering ? Math.max(collected.upstreamTotal, total) : total,
     items,
     ...(complete ? {} : { notice: INCOMPLETE_NOTICE }),
-    // 부가 보고서는 조건과 무관한 참고 목록이다. 조건에 맞는 회의가 없으면 붙이지 않는다 (0건이 결과 있음으로 읽히지 않게).
-    ...(filtering && total === 0
-      ? {}
-      : await fetchExtraReports(api, params.meeting_type ?? "", eraco(ages[ages.length - 1]), params.include_explanations ?? false)),
+    // 부가 자료는 이 쪽에 실린 회의와 연결된 것만 붙인다 (meeting-related)
+    ...(await fetchRelated(api, { meetingType: params.meeting_type ?? "", items, ages, includeExplanations: params.include_explanations ?? false })),
   };
 }

@@ -25,6 +25,8 @@ export interface MeetingPeriod {
   readonly to?: string;
   /** 요청한 종료일이 한 번에 조회할 수 있는 한도를 넘었을 때만: 원래 요청한 종료일 */
   readonly requestedTo?: string;
+  /** 종료일을 당긴 까닭: 햇수 한도(years) 또는 한 번에 받는 안건 행 한도(rows) */
+  readonly cut?: "years" | "rows";
 }
 
 export interface DateRange {
@@ -94,7 +96,7 @@ function dayRange(from: string, to: string): MeetingPeriod {
   const queried = Math.min(yearCount, MAX_YEARLY_QUERIES);
   const confDates = Array.from({ length: queried }, (_, i) => String(firstYear + i));
   return queried < yearCount
-    ? { confDates, from, to: `${confDates[queried - 1]}-12-31`, requestedTo: to }
+    ? { confDates, from, to: `${confDates[queried - 1]}-12-31`, requestedTo: to, cut: "years" }
     : { confDates, from, to };
 }
 
@@ -110,13 +112,34 @@ export function meetingPeriod(params: PeriodParams, today: string = todayKst()):
   if (!from) {
     // 날짜가 없으면: 이전 대수를 줬으면 그 대수가 시작한 해, 아니면 올해
     const startYear = params.age !== undefined ? termStartYear(params.age) : undefined;
-    return { confDates: [startYear !== undefined && params.age !== CURRENT_AGE ? String(startYear) : today.slice(0, 4)] };
+    const year = startYear !== undefined && params.age !== CURRENT_AGE ? String(startYear) : today.slice(0, 4);
+    return dayRange(periodEdge(year, "first"), periodEdge(year, "last"));
   }
   assertDatePrefix("date_from", from);
-  if (!to) return { confDates: [from] };
   // 연·월만 준 쪽은 그 기간의 첫날·마지막 날로 편다. 형식이 섞였다고 date_to를 버리지 않는다.
-  return dayRange(periodEdge(from, "first"), periodEdge(to, "last"));
+  // date_to가 없으면 date_from이 가리키는 기간 전체다. 같은 달력 기간은 어떻게 적든 여기서 같은 조회가 된다
+  // ("2025"와 "2025"~"2025"가 다른 길로 가면 한쪽만 상한에 걸려 결과가 달라진다).
+  return dayRange(periodEdge(from, "first"), periodEdge(to || from, "last"));
 }
+
+const shiftDay = (day: string, by: number): string =>
+  new Date(Date.parse(`${day}T00:00:00Z`) + by * DAY_MS).toISOString().slice(0, 10);
+export const nextDay = (day: string): string => shiftDay(day, 1);
+export const prevDay = (day: string): string => shiftDay(day, -1);
+
+/** 연 접두는 월 접두로, 월 접두는 일 접두로 나눈다 (조회 기간에 걸친 것만). 일 접두는 더 나누지 못한다. */
+export function childPrefixes(prefix: string, range: DateRange): readonly string[] {
+  const [year, month] = prefix.split("-");
+  const children = prefix.length === 4
+    ? Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`)
+    : prefix.length === 7
+      ? Array.from({ length: lastDayOfMonth(Number(year), Number(month)) }, (_, i) => `${prefix}-${String(i + 1).padStart(2, "0")}`)
+      : [];
+  return children.filter((c) => periodEdge(c, "last") >= range.from && periodEdge(c, "first") <= range.to);
+}
+
+/** 조회 기간의 일수 (양 끝 포함) */
+export const daysIn = (range: DateRange): number => daySpan(range.from, range.to);
 
 /**
  * 조회할 (날짜 접두, 대수) 쌍. 대수를 주지 않으면 날짜가 속한 대수를 쓰는데,

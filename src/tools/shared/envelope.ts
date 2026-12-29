@@ -89,7 +89,7 @@ const META_KEYS: ReadonlySet<string> = new Set([
   "period", "query", "notice", "bill_id", "petition_id", "page", "size", "api", "name",
   // 입력을 되돌려 주거나 조회 과정을 설명하는 값은 결과가 아니다
   "keywords", "keyword_totals", "ignored_filters", "fields", "coverage",
-  "ages", "sources", "requested_period", "next_args",
+  "ages", "sources", "requested_period", "next_args", "related_scope",
 ]);
 
 /** 도구가 coverage로 "전체 total건 중 returned건만 담았다"고 알린 항목이 있는지 */
