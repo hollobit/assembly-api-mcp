@@ -100,8 +100,10 @@ const billHints: Hinter = (args, payload, profile) => {
   }
   // 기본 검색은 의원 발의안만 본다. 이름으로 찾을 때는 대안·정부안도 찾는 길을 알려 준다.
   const name = text(args.bill_name) ?? text(args.keyword);
-  const widen = name && !args.bill_type && !args.proposer
-    ? `위원회 대안·정부 제출안까지: assembly_bill(bill_name="${name}", bill_type="all")`
+  // 넓힌 검색도 같은 대수를 봐야 한다. 영문 검색어는 한글 통합 검색에 넣어도 찾지 못하므로 안내하지 않는다.
+  const age = typeof args.age === "number" ? `, age=${String(args.age)}` : "";
+  const widen = name && !args.bill_type && !args.proposer && args.lang !== "en"
+    ? `위원회 대안·정부 제출안까지: assembly_bill(bill_name="${name}", bill_type="all"${age})`
     : undefined;
   return {
     next: [

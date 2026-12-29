@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.8] - 2026-12-29
+
+1.1.7 공개 배포본 검토에서 나온 문제를 고쳤습니다. 도구와 인자 이름은 그대로입니다.
+
+### Fixed
+
+- **회의 상세가 100건에서 멈추고도 `OK`로 오던 문제**: `assembly_session(type="meeting", conf_id="N053823")`은 의안 318건 중 100건만 주면서 전체 건수도 경고도 없었고, `page=2`를 줘도 같은 100건이었습니다. 이제 의안·안건·부록 중 한 쪽에 다 담지 못한 목록을 `coverage`(`total`, `returned`, `from`)로 알리고 응답은 `TRUNCATED`가 됩니다. `page`를 올리면 다음 100건을 주며, `notice`에 다음 호출과 원자료 대조 방법(`query_assembly`의 `VCONFBILLLIST`·`VCONFBLLLIST`)을 적습니다. 하위 목록 조회 실패는 전과 같이 `section_errors`와 `INCOMPLETE`입니다.
+- **빈 `bill_name`이 `keyword`를 지우던 문제**: `assembly_bill(keyword="소득세법", bill_name="")`이 검색어 없는 22대 전체 22,297건을 `OK`로 줬습니다(`strict=true`에서도). 빈 문자열과 공백뿐인 값은 인자 정리 단계에서 "주지 않은 인자"로 지웁니다. 모든 도구에 적용됩니다.
+- **간편 상세의 발의자 명단 조회 실패가 `OK`로 오던 문제**: `assembly_bill(bill_id=…)`에서 발의자 조회가 실패하면 명단만 빠졌습니다. 기본정보는 그대로 주되 `section_errors.proposers`를 남겨 `INCOMPLETE`가 됩니다. 명단이 실제로 비어 있는 경우는 `OK`입니다.
+- **넓힌 검색 안내가 대수를 빠뜨리던 문제**: `age=21`로 검색한 결과의 `next`가 `bill_type="all"`만 안내해, 따라 하면 22대 결과가 나왔습니다. 안내에 `age`를 유지합니다. 영문 검색(`lang="en"`)에서는 한글 통합 검색을 안내하지 않습니다.
+
+### Changed
+
+- `assembly_session(conf_id=…)`에 회의의 대수와 다른 `age`를 주면 `INVALID_PARAMETER`입니다(의안 상세와 같은 기준). `age`를 빼면 됩니다.
+- `assembly_session(conf_id=…)`의 `page`·`page_size`가 하위 목록의 쪽으로 쓰입니다. `page_size`를 생략하면 100건입니다. 100건 이하인 회의의 응답은 전과 같습니다.
+- 100건을 넘는 회의의 상세는 `OK`가 아니라 `TRUNCATED`입니다.
+
 ## [1.1.7] - 2026-12-29
 
 1.1.6 공개 배포본 검토에서 나온, 검색 조건이 말없이 빠지던 문제를 고쳤습니다. 모두 `assembly_bill`이며 도구와 인자 이름은 그대로입니다.

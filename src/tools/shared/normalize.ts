@@ -162,7 +162,9 @@ export function normalizeArgs<T extends Readonly<Record<string, unknown>>>(args:
     const normalizer = TEXT_NORMALIZERS[key];
     return [key, normalizer ? normalizer(value) : value.trim()];
   });
-  const normalized = Object.fromEntries(entries) as Record<string, unknown>;
+  // 빈 문자열·공백뿐인 값은 "주지 않은 인자"다. 남겨 두면 같은 뜻의 다른 인자(bill_name↔keyword)를
+  // 가리거나, 검사 단계와 조회 단계가 서로 다르게 읽어 조건이 통째로 빠진다.
+  const normalized = Object.fromEntries(entries.filter(([, value]) => value !== "")) as Record<string, unknown>;
   // date_from에 기간 표현(이번주 등)만 주면 그 기간의 끝을 date_to로 채운다
   const from = args.date_from;
   if (typeof from === "string" && args.date_to === undefined) {
