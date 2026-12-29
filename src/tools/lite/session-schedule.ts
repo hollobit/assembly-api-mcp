@@ -7,6 +7,7 @@
 
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES } from "../../api/codes.js";
+import { fetchWhole } from "../shared/fetch-whole.js";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -173,7 +174,7 @@ export async function handleSchedule(
   const queries = period.from === period.to ? [period.from] : prefixes;
   const pages = await Promise.all(
     queries.map((prefix) =>
-      api.fetchOpenAssembly(API_CODES.SCHEDULE_ALL, { SCH_DT: prefix, pSize: UPSTREAM_MAX_ROWS }),
+      fetchWhole(api, API_CODES.SCHEDULE_ALL, { SCH_DT: prefix, pSize: UPSTREAM_MAX_ROWS }),
     ),
   );
   const truncated = pages.some((p) => p.totalCount > p.rows.length);

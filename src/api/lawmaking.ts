@@ -19,6 +19,7 @@ import { mcpLogger } from "./mcp-logger.js";
 // XML parsing with fast-xml-parser
 import { XMLParser } from "fast-xml-parser";
 import { USER_AGENT } from "../version.js";
+import { looksLikeHtml } from "./text.js";
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -177,6 +178,9 @@ export function createLawmakingClient(config: AppConfig) {
     }
 
     const text = await response.text();
+    if (looksLikeHtml(text)) {
+      throw new Error("국민참여입법센터가 자료 대신 웹 화면을 돌려주었습니다(점검 중이거나 주소·인증값 오류). 잠시 뒤 다시 조회하세요.");
+    }
     const parsed = parser.parse(text);
     return parsed as T;
   }

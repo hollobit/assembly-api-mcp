@@ -6,6 +6,7 @@
  */
 
 import { type ApiClient } from "../../api/client.js";
+import { noteShortfall } from "../../api/request-context.js";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -21,6 +22,12 @@ export interface FetchAllResult {
   readonly complete: boolean;
 }
 
+/** 다 받지 못했으면 요청 메모에 남긴다 (응답이 TRUNCATED가 된다). */
+function noted(apiCode: string, result: FetchAllResult): FetchAllResult {
+  if (!result.complete) noteShortfall(apiCode, result.totalCount, result.rows.length);
+  return result;
+}
+
 export async function fetchAllRows(
   api: ApiClient,
   apiCode: string,
@@ -31,7 +38,7 @@ export async function fetchAllRows(
   const wanted = Math.min(first.totalCount, maxRows);
   // 첫 페이지가 한도보다 적게 왔으면(체험 모드 등) 더 받아도 같은 결과다
   if (first.rows.length >= wanted || first.rows.length < UPSTREAM_PAGE_LIMIT) {
-    return { rows: first.rows, totalCount: first.totalCount, complete: first.rows.length >= first.totalCount };
+    return noted(apiCode, { rows: first.rows, totalCount: first.totalCount, complete: first.rows.length >= first.totalCount });
   }
 
   const pageCount = Math.ceil(wanted / UPSTREAM_PAGE_LIMIT);
@@ -41,7 +48,7 @@ export async function fetchAllRows(
     ),
   );
   const rows = [...first.rows, ...rest.flatMap((page) => page.rows)];
-  return { rows, totalCount: first.totalCount, complete: rows.length >= first.totalCount };
+  return noted(apiCode, { rows, totalCount: first.totalCount, complete: rows.length >= first.totalCount });
 }
 
 export const INCOMPLETE_NOTICE =

@@ -93,7 +93,7 @@ describe("handleMeeting — 위원회·본회의", () => {
   it("날짜를 주지 않으면 KST 기준 올해로 조회한다", async () => {
     const fake = createFakeApi();
     const result = await handleMeeting(fake.api, {}, LIMITS);
-    expect(fake.calls).toEqual([{ code: COMMITTEE, params: { DAE_NUM: 22, CONF_DATE: "2027", pSize: 500 } }]);
+    expect(fake.calls).toEqual([{ code: COMMITTEE, params: { DAE_NUM: 22, CONF_DATE: "2027", pIndex: 1, pSize: 1000 } }]);
     expect(result.period).toBe("2027");
   });
 
@@ -104,14 +104,14 @@ describe("handleMeeting — 위원회·본회의", () => {
     );
     expect(fake.calls).toEqual([{
       code: COMMITTEE,
-      params: { DAE_NUM: 21, CONF_DATE: "2024-05", SUB_NAME: "예산", COMM_NAME: "행정안전위원회", pSize: 500 },
+      params: { DAE_NUM: 21, CONF_DATE: "2024-05", SUB_NAME: "예산", COMM_NAME: "행정안전위원회", pIndex: 1, pSize: 1000 },
     }]);
   });
 
   it("본회의는 본회의 API를 쓰고 COMM_NAME을 보내지 않는다", async () => {
     const fake = createFakeApi({ [PLENARY]: [agendaRow("P", "의사일정", { COMM_NAME: undefined, CLASS_NAME: "국회본회의" })] });
     const result = await handleMeeting(fake.api, { meeting_type: "본회의", committee: "법사위", date_from: "2026" }, LIMITS);
-    expect(fake.calls).toEqual([{ code: PLENARY, params: { DAE_NUM: 22, CONF_DATE: "2026", pSize: 500 } }]);
+    expect(fake.calls).toEqual([{ code: PLENARY, params: { DAE_NUM: 22, CONF_DATE: "2026", pIndex: 1, pSize: 1000 } }]);
     expect(itemsOf(result)[0].위원회).toBe("국회본회의");
   });
 

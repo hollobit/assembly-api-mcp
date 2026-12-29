@@ -87,7 +87,7 @@ describe("next 안내만 따라가는 수집", () => {
   it("줄이지 않은 응답은 그대로 OK이고 기존 안내를 쓴다", () => {
     const result = fakeList(100, 10)(1, 20);
     expect(result.status).toBe("OK");
-    expect(result.next).toEqual(["다음 페이지: page=2"]);
+    expect(result.next).toEqual(["다음 페이지: page=2, page_size=20"]);
     expect(result.truncated).toBeUndefined();
   });
 

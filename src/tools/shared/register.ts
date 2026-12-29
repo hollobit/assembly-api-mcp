@@ -12,6 +12,8 @@ import { type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type ZodRawShape } from "zod";
 import { type AppConfig, hasAssemblyKey } from "../../config.js";
 import { runWithRequestNotes, type RequestLogSender } from "../../api/request-context.js";
+import { type Shortfall } from "../../api/request-context.js";
+import { trackArgs, withUnusedArgs } from "./unused-args.js";
 import { formatToolError } from "../helpers.js";
 import { wrapError, wrapSuccess, type Payload } from "./envelope.js";
 import { hintsFor } from "./hints.js";
@@ -55,6 +57,31 @@ function toResult(payload: Payload, isError: boolean): TextResult {
   };
 }
 
+const SHORTFALL_NOTICE =
+  "이 결과를 만드는 데 쓴 원자료를 다 받지 못했습니다(coverage의 upstream.* 항목). 합계·명단·목록에 빠진 것이 있을 수 있으니 조건을 좁혀 다시 조회하세요.";
+
+/**
+ * 전체가 필요한 목록을 일부만 받은 호출을 coverage에 옮긴다 (같은 API는 합친다).
+ * 핸들러가 건수를 비교하지 않았더라도 응답이 OK로 나가지 않게 하는 안전망이다.
+ */
+export function withShortfalls(payload: Payload, shortfalls: readonly Shortfall[]): Payload {
+  if (shortfalls.length === 0) return payload;
+  const merged = new Map<string, { total: number; returned: number }>();
+  for (const { code, total, returned } of shortfalls) {
+    const prev = merged.get(code) ?? { total: 0, returned: 0 };
+    merged.set(code, { total: prev.total + total, returned: prev.returned + returned });
+  }
+  const own = payload.coverage && typeof payload.coverage === "object" && !Array.isArray(payload.coverage)
+    ? (payload.coverage as Record<string, unknown>)
+    : {};
+  const notice = [payload.notice, SHORTFALL_NOTICE].filter((n): n is string => typeof n === "string" && n !== "").join(" ");
+  return {
+    ...payload,
+    coverage: { ...own, ...Object.fromEntries([...merged].map(([code, entry]) => [`upstream.${code}`, entry])) },
+    notice,
+  };
+}
+
 /** 핸들러 결과를 봉투로 감싼다. JSON 객체가 아니면 그대로 돌려준다. */
 export function finalize(
   meta: ToolMeta,
@@ -62,16 +89,21 @@ export function finalize(
   args: Readonly<Record<string, unknown>>,
   result: TextResult,
   truncated: boolean = false,
+  shortfalls: readonly Shortfall[] = [],
+  unused: readonly string[] = [],
 ): TextResult {
-  const payload = parsePayload(result);
-  if (!payload) return result;
-  if (result.isError) return toResult(wrapError(payload), true);
+  const parsed = parsePayload(result);
+  if (!parsed) return result;
+  if (result.isError) return toResult(wrapError(parsed), true);
 
   const keyless = (meta.usesAssemblyKey ?? true) && !hasAssemblyKey(config);
+  // 체험 모드의 부족분은 표본 한도 때문이므로 LIMITED로 알린다. 그 밖에는 coverage로 옮겨 TRUNCATED가 된다.
+  const noted = withUnusedArgs(parsed, unused);
+  const payload = keyless ? noted : withShortfalls(noted, shortfalls);
   return toResult(
     wrapSuccess(payload, {
       keyless,
-      truncated,
+      truncated: truncated || (keyless && shortfalls.length > 0),
       hints: hintsFor(meta.name, args, payload, config.profile),
       // page 인자가 없는 도구(discover_apis 등)는 이어받을 쪽이 없다
       ...(meta.paged
@@ -145,8 +177,9 @@ export function registerAssemblyTool<Shape extends ZodRawShape>(
       let args: Readonly<Record<string, unknown>> = normalized;
       try {
         args = givenMeta.prepare ? givenMeta.prepare(normalized) : normalized;
-        const noted = await runWithRequestNotes(() => handler(args, extra), logSender(server));
-        return finalize(meta, config, args, noted.result, noted.truncated);
+        const tracked = trackArgs(args);
+        const noted = await runWithRequestNotes(() => handler(tracked.args, extra), logSender(server));
+        return finalize(meta, config, args, noted.result, noted.truncated, noted.shortfalls, [...new Set([...noted.ignored, ...tracked.unused()])]);
       } catch (err: unknown) {
         return finalize(meta, config, args, formatToolError(err));
       }

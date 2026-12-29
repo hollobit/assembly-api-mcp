@@ -68,8 +68,8 @@ describe("analyzeMember", () => {
       { AGE: 22, BILL_ID: "PRC_1", MONA_CD: "M1", pSize: 1 },
       { AGE: 22, BILL_ID: "PRC_3", MONA_CD: "M1", pSize: 1 },
     ]);
-    expect(fake.paramsOf(CODE.career)).toEqual([{ MONA_CD: "M1" }]);
-    expect(fake.paramsOf(CODE.committeeCareer)).toEqual([{ MONA_CD: "M1", pSize: 10 }]);
+    expect(fake.paramsOf(CODE.career)).toEqual([{ MONA_CD: "M1", pSize: 300 }]);
+    expect(fake.paramsOf(CODE.committeeCareer)).toEqual([{ MONA_CD: "M1", pSize: 300 }]);
     expect(fake.paramsOf(CODE.sns)).toEqual([{ MONA_CD: "M1" }]);
     expect(fake.paramsOf(CODE.reports)).toEqual([{ PUBLISHER: "홍길동", pSize: 5 }]);
     expect(fake.paramsOf(CODE.speeches)).toEqual([{ CT1: 22, TAKING_DATE: "2026", ESSENTIAL_PERSON: "홍길동", pSize: 5 }]);
@@ -107,7 +107,7 @@ describe("analyzeMember", () => {
   it("의원코드가 없으면 이름으로 조회하고 청원은 부르지 않는다", async () => {
     const fake = createFakeApi(fullStubs());
     const result = await analyzeMember(fake.api, { name: "홍길동", monaCode: "" }, 22, TODAY);
-    expect(fake.paramsOf(CODE.career)).toEqual([{ HG_NM: "홍길동" }]);
+    expect(fake.paramsOf(CODE.career)).toEqual([{ HG_NM: "홍길동", pSize: 300 }]);
     expect(fake.paramsOf(CODE.memberVote)[0]).toMatchObject({ HG_NM: "홍길동" });
     expect(fake.codes()).not.toContain(CODE.petitions);
     expect(result.section_errors).toEqual({ petitions: expect.stringContaining("의원코드 없음") });

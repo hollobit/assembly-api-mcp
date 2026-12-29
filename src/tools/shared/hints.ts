@@ -33,7 +33,9 @@ function morePages(args: Args, payload: Payload): readonly string[] {
     ? Math.min(args.page_size, MAX_PAGE_SIZE)
     : Math.max(returned, DEFAULT_PAGE_SIZE);
   const seen = (page - 1) * pageSize + returned;
-  return returned > 0 && total > seen ? [`다음 페이지: page=${String(page + 1)}`] : [];
+  // page_size를 준 호출은 다음 쪽에도 같은 값을 써야 한다. 빼면 기본 크기로 돌아가 항목을 건너뛰거나 겹친다.
+  const size = typeof args.page_size === "number" ? `, page_size=${String(pageSize)}` : "";
+  return returned > 0 && total > seen ? [`다음 페이지: page=${String(page + 1)}${size}`] : [];
 }
 
 const memberHints: Hinter = (args, payload) => {
@@ -218,8 +220,26 @@ const petitionHints: Hinter = (args, payload) => {
   };
 };
 
-const researchHints: Hinter = () => ({
-  next: ["기관 하나만: source=library|research|budget|publications|future", "더 보기: page=2"],
+/** 기관별 묶음 가운데 이번 쪽 뒤에 남은 것이 있는지 */
+function researchHasMore(args: Args, payload: Payload): boolean {
+  const page = typeof args.page === "number" ? args.page : 1;
+  return Object.values(payload).some((section) => {
+    if (!section || typeof section !== "object" || Array.isArray(section)) return false;
+    const { total, items } = section as { total?: unknown; items?: unknown };
+    if (typeof total !== "number" || !Array.isArray(items) || items.length === 0) return false;
+    const size = typeof args.page_size === "number" ? Math.min(args.page_size, MAX_PAGE_SIZE) : Math.max(items.length, 10);
+    return total > (page - 1) * size + items.length;
+  });
+}
+
+const researchHints: Hinter = (args, payload) => ({
+  next: [
+    "기관 하나만: source=library|research|budget|publications|future",
+    // 고정 문구("page=2")는 2쪽에서도 2쪽을 가리키고, 남은 것이 없어도 나온다. 실제 다음 쪽만 안내한다.
+    ...(researchHasMore(args, payload)
+      ? [`다음 페이지: page=${String((typeof args.page === "number" ? args.page : 1) + 1)}${typeof args.page_size === "number" ? `, page_size=${String(Math.min(args.page_size, MAX_PAGE_SIZE))}` : ""}`]
+      : []),
+  ],
   notFound: "제목에 들어 있는 단어로만 검색됩니다. 더 짧은 핵심어 하나로 다시 검색하세요.",
 });
 

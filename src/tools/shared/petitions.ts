@@ -10,6 +10,8 @@ import { type ApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
 import { ageFromBillNo } from "./bill-lookup.js";
 import { fetchAllRows, INCOMPLETE_NOTICE } from "./fetch-all.js";
+import { fetchWhole } from "./fetch-whole.js";
+import { noteIgnored } from "../../api/request-context.js";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -99,6 +101,8 @@ export async function listPetitions(
     pIndex: params.page ?? 1,
     pSize: pageSize,
   };
+  // 계류 청원 목록은 현재 국회만 담고 대수 조건을 받지 않는다
+  if (status === "pending" && params.age !== undefined && params.age !== CURRENT_AGE) noteIgnored("age");
   const result = status === "processed"
     ? await api.fetchOpenAssembly(PETITION_PROCESSED_API, { AGE: params.age ?? CURRENT_AGE, ...paging })
     : await api.fetchOpenAssembly(API_CODES.PETITION_PENDING, paging);
@@ -129,7 +133,7 @@ export async function getPetitionDetail(
 
   const [detail, sponsors] = await Promise.all([
     api.fetchOpenAssembly(API_CODES.PETITION_DETAIL, { PTT_ID: petitionId }),
-    api.fetchOpenAssembly(PETITION_SPONSORS_API, { PTT_ID: petitionId, pSize: 100 })
+    fetchWhole(api, PETITION_SPONSORS_API, { PTT_ID: petitionId, pSize: 100 })
       .then((r) => ({ rows: r.rows, error: undefined as string | undefined }))
       .catch((err: unknown) => ({ rows: [] as readonly Row[], error: err instanceof Error ? err.message : String(err) })),
   ]);

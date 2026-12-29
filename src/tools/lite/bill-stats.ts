@@ -11,6 +11,7 @@
 
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
+import { fetchWhole } from "../shared/fetch-whole.js";
 
 type Row = Readonly<Record<string, unknown>>;
 type ToolText = { content: { type: "text"; text: string }[] };
@@ -45,7 +46,7 @@ interface StatTable {
 
 async function loadTable(api: ApiClient, key: string, code: string, eraco: string): Promise<StatTable> {
   try {
-    const result = await api.fetchOpenAssembly(code, { ERACO: eraco, pSize: STATS_PAGE_SIZE });
+    const result = await fetchWhole(api, code, { ERACO: eraco, pSize: STATS_PAGE_SIZE });
     return { key, total: result.totalCount, rows: result.rows };
   } catch (err: unknown) {
     return { key, total: 0, rows: [], error: String(err) };
@@ -58,7 +59,7 @@ type AuxTable = Record<string, unknown> | "empty" | { readonly error: string };
 /** 위원회별 계류 표. 현재 대수의 자료뿐이라 범위·출처·조회 시각을 함께 싣는다. */
 async function loadPending(api: ApiClient): Promise<AuxTable> {
   try {
-    const result = await api.fetchOpenAssembly(PENDING_STATS_CODE, { pSize: STATS_PAGE_SIZE });
+    const result = await fetchWhole(api, PENDING_STATS_CODE, { pSize: STATS_PAGE_SIZE });
     if (result.rows.length === 0) return "empty";
     return {
       total: result.totalCount,
@@ -81,7 +82,7 @@ async function loadPending(api: ApiClient): Promise<AuxTable> {
 async function loadHistorical(api: ApiClient, age: number): Promise<AuxTable> {
   const label = `${String(age)}대 국회`;
   try {
-    const result = await api.fetchOpenAssembly(HISTORICAL_STATS_CODE, { ERACO: label, pSize: STATS_PAGE_SIZE });
+    const result = await fetchWhole(api, HISTORICAL_STATS_CODE, { ERACO: label, pSize: STATS_PAGE_SIZE });
     // 조건을 무시한 응답이 와도 다른 대수의 행을 싣지 않는다
     const rows = result.rows.filter((row) => String(row.ERACO ?? "").trim() === label);
     return rows.length > 0 ? { total: rows.length, items: rows } : "empty";

@@ -7,6 +7,7 @@
 
 import { type ApiClient, type ApiResult } from "../../api/client.js";
 import { API_CODES } from "../../api/codes.js";
+import { fetchWhole } from "../shared/fetch-whole.js";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -21,7 +22,9 @@ const API = {
 } as const;
 
 /** 섹션별 최대 항목 수 */
-const LIMIT = { bills: 10, votes: 10, list: 5, committeeCareer: 10 } as const;
+/** 경력은 통째로 보여 주므로 넉넉히 받고, 그래도 넘치면 일부임을 알린다 */
+const CAREER_FETCH_SIZE = 300;
+const LIMIT = { bills: 10, votes: 10, list: 5 } as const;
 
 export interface MemberIdentity {
   readonly name: string;
@@ -45,7 +48,7 @@ async function fetchRecentVotes(
   api: ApiClient,
   member: MemberIdentity,
   age: number,
-): Promise<readonly Record<string, unknown>[]> {
+): Promise<RecentVotes> {
   // 의안별 표결현황: 표결이 이뤄진 안건만, 최근 순
   const plenary = await api.fetchOpenAssembly(API_CODES.VOTE_BY_BILL, {
     AGE: age,
@@ -64,7 +67,7 @@ async function fetchRecentVotes(
     ),
   );
 
-  return voted.map((r, i) => ({
+  const items = voted.map((r, i) => ({
     의안번호: r.BILL_NO ?? null,
     의안명: r.BILL_NAME ?? null,
     의결일: r.PROC_DT ?? null,
@@ -73,6 +76,14 @@ async function fetchRecentVotes(
       ? "조회 실패"
       : settledRows(choices[i])[0]?.RESULT_VOTE_MOD ?? "기록 없음",
   }));
+  // 안건별 표결 조회가 하나라도 실패하면 "조회 실패"라는 칸 값만으로 끝내지 않고 응답 상태에도 드러낸다
+  const failed = choices.filter((c) => c.status === "rejected").length;
+  return { items, ...(failed > 0 ? { error: `최근 표결 ${String(voted.length)}건 중 ${String(failed)}건의 의원 표결을 조회하지 못했습니다.` } : {}) };
+}
+
+interface RecentVotes {
+  readonly items: readonly Record<string, unknown>[];
+  readonly error?: string;
 }
 
 function formatBill(row: Row): Record<string, unknown> {
@@ -110,8 +121,8 @@ export async function analyzeMember(
     await Promise.allSettled([
       api.fetchOpenAssembly(API_CODES.MEMBER_BILLS, { AGE: age, PROPOSER: member.name, pSize: LIMIT.bills }),
       fetchRecentVotes(api, member, age),
-      api.fetchOpenAssembly(API.CAREER, idParam),
-      api.fetchOpenAssembly(API.COMMITTEE_CAREER, { ...idParam, pSize: LIMIT.committeeCareer }),
+      fetchWhole(api, API.CAREER, { ...idParam, pSize: CAREER_FETCH_SIZE }),
+      fetchWhole(api, API.COMMITTEE_CAREER, { ...idParam, pSize: CAREER_FETCH_SIZE }),
       api.fetchOpenAssembly(API.SNS, idParam),
       api.fetchOpenAssembly(API.REPORTS, { PUBLISHER: member.name, pSize: LIMIT.list }),
       api.fetchOpenAssembly(API.SPEECHES, {
@@ -124,13 +135,13 @@ export async function analyzeMember(
 
   const errors = Object.fromEntries(
     Object.entries({ bills, votes, career, committeeCareer, sns, reports, speeches, petitions })
-      .map(([key, result]) => [key, sectionError(result)])
+      .map(([key, result]) => [key, sectionError(result) ?? (key === "votes" && votes.status === "fulfilled" ? votes.value.error : undefined)])
       .filter(([, message]) => message !== undefined),
   );
 
   return {
     bills: { total: settledTotal(bills), items: settledRows(bills).map(formatBill) },
-    recent_votes: votes.status === "fulfilled" ? votes.value : [],
+    recent_votes: votes.status === "fulfilled" ? votes.value.items : [],
     career: settledRows(career).map((r) => ({ 기간: r.FRTO_DATE ?? null, 내용: r.PROFILE_SJ ?? null })),
     committee_career: settledRows(committeeCareer).map((r) => ({
       기간: r.FRTO_DATE ?? null, 내용: r.PROFILE_SJ ?? null,

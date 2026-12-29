@@ -20,6 +20,7 @@ import { handleEnglish, handleHistory } from "./member-history.js";
 import { todayKst } from "./session-schedule.js";
 import { registerAssemblyTool } from "../shared/register.js";
 import { pageParam, pageSizeParam } from "../shared/paging.js";
+import { fetchWhole } from "../shared/fetch-whole.js";
 
 type Row = Readonly<Record<string, unknown>>;
 type FieldMap = ReadonlyArray<readonly [string, string]>;
@@ -139,7 +140,7 @@ export function registerAssemblyMemberTool(
         );
 
         if (params.mode === "party_stats") {
-          const stats = await api.fetchOpenAssembly(PARTY_STATS_API, { pSize: 100 });
+          const stats = await fetchWhole(api, PARTY_STATS_API, { pSize: 100 });
           return json({ mode: "party_stats", total: stats.totalCount, items: stats.rows });
         }
         if (params.lang === "en") {
@@ -183,7 +184,14 @@ export function registerAssemblyMemberTool(
         );
         await sendProgress(extra, 2, 2, "종합 분석 완료");
 
-        return json({ total, analyzed: String(target.HG_NM ?? ""), member, ...analysis });
+        // 조건에 맞는 의원이 여럿이면 첫 번째만 분석했다는 것과 나머지 후보를 함께 알린다 (동명이인·부분 일치)
+        const several = total > 1
+          ? {
+              candidates: rows.map((r) => formatRow(r, SUMMARY_FIELDS)),
+              notice: `조건에 맞는 의원이 ${String(total)}명입니다. 첫 번째(${String(target.HG_NM ?? "")})만 분석했습니다. 다른 의원은 candidates를 보고 party·district 조건을 더해 다시 조회하세요.`,
+            }
+          : {};
+        return json({ total, analyzed: String(target.HG_NM ?? ""), member, ...analysis, ...several });
       } catch (err: unknown) {
         return formatToolError(err);
       }

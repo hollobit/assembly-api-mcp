@@ -72,7 +72,16 @@ function isEmpty(payload: Payload): boolean {
     return !Object.entries(rest).some(([key, v]) => !META_KEYS.has(key) && hasRows(v));
   }
   if (Array.isArray(payload.items)) return payload.items.length === 0;
-  return false;
+  // 표 여러 개를 묶어 주는 응답(통계 등): 표가 하나라도 있는데 모두 0행이면 빈 결과다
+  const sections = Object.entries(payload).filter(([key, v]) => !META_KEYS.has(key) && isTable(v));
+  return sections.length > 0 && !Object.entries(payload).some(([key, v]) => !META_KEYS.has(key) && hasRows(v));
+}
+
+/** {total, items} 모양의 표인지 */
+function isTable(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const table = value as Payload;
+  return typeof table.total === "number" && Array.isArray(table.items);
 }
 
 const META_KEYS: ReadonlySet<string> = new Set([
