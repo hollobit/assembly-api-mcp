@@ -19,7 +19,7 @@
 서버를 직접 운영한다면:
 
 - 새 환경 변수 `SHARE_SERVER_KEY`, `TRUST_PROXY`, `MAX_SESSIONS`, `MAX_SESSIONS_PER_IP`, `REQUESTS_PER_MINUTE`가 생겼습니다. 기본값과 설명은 [README](README.md#환경-변수)에 있습니다.
-- 프록시 뒤에서 운영하면 `TRUST_PROXY=true`로 두세요. 그러지 않으면 모든 접속이 한 주소로 보여 요청 수 제한을 함께 받습니다.
+- 프록시 뒤에서 운영하면 `TRUST_PROXY=fly`(Fly.io) 또는 `TRUST_PROXY=xff`(그 밖의 프록시)로 두세요. 그러지 않으면 모든 접속이 한 주소로 보여 요청 수 제한을 함께 받습니다.
 - 키를 보내지 않은 접속은 지금처럼 서버의 `ASSEMBLY_API_KEY`를 씁니다. 빌려주지 않으려면 `SHARE_SERVER_KEY=false`로 두세요.
 
 ## v0.7 → v1.0

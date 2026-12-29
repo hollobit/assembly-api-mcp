@@ -49,11 +49,14 @@ export interface ApiResponseConfig {
   readonly maxPageSize: number;
 }
 
+/** none: 소켓 주소만 / fly: Fly-Client-IP / xff: X-Forwarded-For의 맨 오른쪽 값 */
+export type ProxyTrust = "none" | "fly" | "xff";
+
 export interface HttpConfig {
   /** 사용자 키가 없는 접속에 서버의 ASSEMBLY_API_KEY를 빌려줄지 */
   readonly shareServerKey: boolean;
-  /** 프록시가 넣어 준 접속자 주소 헤더(Fly-Client-IP, X-Forwarded-For)를 믿을지 */
-  readonly trustProxy: boolean;
+  /** 프록시가 넣어 준 접속자 주소 헤더 중 어느 것을 믿을지. 헤더 하나만 믿는다. */
+  readonly trustProxy: ProxyTrust;
   /** 동시에 유지하는 MCP 세션 수 */
   readonly maxSessions: number;
   /** 한 주소가 동시에 가질 수 있는 MCP 세션 수 */
@@ -64,7 +67,7 @@ export interface HttpConfig {
 
 export const DEFAULT_HTTP_CONFIG: HttpConfig = {
   shareServerKey: true,
-  trustProxy: false,
+  trustProxy: "none",
   maxSessions: 200,
   maxSessionsPerIp: 20,
   requestsPerMinute: 120,
@@ -156,10 +159,18 @@ type Transport = ServerConfig["transport"];
 type LogLevel = ServerConfig["logLevel"];
 type ResponseType = ApiResponseConfig["defaultType"];
 
+/** TRUST_PROXY: fly = Fly-Client-IP만, xff(또는 true) = X-Forwarded-For만, 그 밖은 믿지 않음 */
+export function proxyTrustFromEnv(value: string | undefined): ProxyTrust {
+  const text = value?.trim().toLowerCase();
+  if (text === "fly") return "fly";
+  if (text === "xff" || text === "true" || text === "1") return "xff";
+  return DEFAULT_HTTP_CONFIG.trustProxy;
+}
+
 function loadHttpConfig(): HttpConfig {
   return {
     shareServerKey: envBoolOrDefault("SHARE_SERVER_KEY", DEFAULT_HTTP_CONFIG.shareServerKey),
-    trustProxy: envBoolOrDefault("TRUST_PROXY", DEFAULT_HTTP_CONFIG.trustProxy),
+    trustProxy: proxyTrustFromEnv(process.env.TRUST_PROXY),
     maxSessions: envIntOrDefault("MAX_SESSIONS", DEFAULT_HTTP_CONFIG.maxSessions),
     maxSessionsPerIp: envIntOrDefault("MAX_SESSIONS_PER_IP", DEFAULT_HTTP_CONFIG.maxSessionsPerIp),
     requestsPerMinute: envIntOrDefault("REQUESTS_PER_MINUTE", DEFAULT_HTTP_CONFIG.requestsPerMinute),

@@ -110,6 +110,11 @@ node dist/index.js setup --local     # 이 폴더의 빌드를 클라이언트�
 
 > **전체 변경사항:** [CHANGELOG](docs/CHANGELOG.md) | **이전 버전에서 올리기:** [MIGRATION.md](MIGRATION.md)
 
+### v1.1.1 — 공개 서버 보강 (2026-12-29)
+
+- `TRUST_PROXY`는 `fly` 또는 `xff` 중 믿을 헤더 하나를 고릅니다 (`true`는 `xff`)
+- 크기·시간 제한에 걸린 요청은 연결을 끊습니다
+
 ### v1.1.0 — 남은 문제 정리 (2026-12-29)
 
 - **위원회 대안 검색 수정** — `bill_type="alternative"`가 법안명을 무시하던 문제를 고치고, `government`·`all`을 추가
@@ -276,7 +281,7 @@ MCP_TRANSPORT=http MCP_PORT=3000 npm start
 
 - **요청 수 제한**: 한 주소가 1분에 `REQUESTS_PER_MINUTE`(기본 120)번까지 `/mcp`, `/api/*`, `/openapi.json`을 부를 수 있습니다. 넘으면 HTTP 429와 `Retry-After` 헤더, `status: "RATE_LIMITED"`를 돌려줍니다.
 - **세션 수 제한**: `MAX_SESSIONS`(기본 200)나 `MAX_SESSIONS_PER_IP`(기본 20)에 닿으면 새 접속을 거절하지 않고 가장 오래 쓰지 않은 세션을 닫습니다. 닫혔거나 모르는 세션 ID로 요청하면 404가 돌아오며, 클라이언트는 다시 초기화하면 됩니다.
-- **프록시 뒤에서 운영할 때**: `TRUST_PROXY=true`로 둡니다. 그러지 않으면 모든 접속이 프록시 주소 하나로 보여 제한을 함께 받습니다. 프록시가 없는 서버에서는 켜지 마세요. 접속자가 헤더로 주소를 속일 수 있습니다.
+- **프록시 뒤에서 운영할 때**: `TRUST_PROXY=fly`(Fly.io) 또는 `TRUST_PROXY=xff`(그 밖의 프록시)로 둡니다. 그러지 않으면 모든 접속이 프록시 주소 하나로 보여 제한을 함께 받습니다. 프록시가 없는 서버에서는 켜지 마세요. 접속자가 헤더로 주소를 속일 수 있습니다.
 - `/health`는 `status`, `version`, `sessions`(현재 세션 수)를 돌려줍니다.
 
 ### REST API
@@ -687,7 +692,7 @@ MCP_PORT=3001 npm start
 | `LOG_LEVEL` | X | `info` | 로그 레벨 |
 | `CACHE_ENABLED` | X | `true` | 캐시 활성화 |
 | `SHARE_SERVER_KEY` | X | `true` | HTTP 모드. 키를 보내지 않은 접속에 서버의 `ASSEMBLY_API_KEY`를 빌려준다. `false`면 그런 접속은 체험 모드(호출당 5건) |
-| `TRUST_PROXY` | X | `false` | HTTP 모드. `true`면 `Fly-Client-IP`, 없으면 `X-Forwarded-For`의 맨 오른쪽 주소(바로 앞 프록시가 붙인 값)로 접속자를 구분 |
+| `TRUST_PROXY` | X | `false` | HTTP 모드. HTTP 모드에서 `fly`(Fly.io: `Fly-Client-IP`) 또는 `xff`(그 밖의 프록시: `X-Forwarded-For`의 맨 오른쪽 주소. `true`도 같은 뜻)로 접속자를 구분. 고른 헤더 하나만 믿습니다 |
 | `MAX_SESSIONS` | X | `200` | HTTP 모드. 동시에 유지하는 MCP 세션 수 |
 | `MAX_SESSIONS_PER_IP` | X | `20` | HTTP 모드. 한 주소가 동시에 가질 수 있는 MCP 세션 수 |
 | `REQUESTS_PER_MINUTE` | X | `120` | HTTP 모드. 한 주소가 1분에 보낼 수 있는 요청 수. `0`이면 제한 없음 |

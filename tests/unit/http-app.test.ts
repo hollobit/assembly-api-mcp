@@ -207,7 +207,7 @@ describe("주소별 요청 수 제한", () => {
 
   it("프록시를 믿으면 전달된 주소별로 따로 센다", async () => {
     stubUpstream();
-    await start({ http: { ...DEFAULT_HTTP_CONFIG, requestsPerMinute: 1, trustProxy: true } });
+    await start({ http: { ...DEFAULT_HTTP_CONFIG, requestsPerMinute: 1, trustProxy: "fly" } });
     const from = (ip: string): Promise<Reply> => send("/api/members?name=a", { headers: { "fly-client-ip": ip } });
     expect((await from("1.1.1.1")).status).toBe(200);
     expect((await from("1.1.1.1")).status).toBe(429);

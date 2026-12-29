@@ -15,7 +15,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type AppConfig, hasAssemblyKey, httpConfig, overrideConfigFromParams } from "./config.js";
-import { BodyError, readJsonBody } from "./http/body.js";
+import { BODY_TIMEOUT_MS, BodyError, readJsonBody } from "./http/body.js";
 import { clientIp } from "./http/client-ip.js";
 import { createIpRateLimiter, type IpRateLimiter } from "./http/rate-limit.js";
 import { createSessionStore, type SessionStore } from "./http/sessions.js";
@@ -174,6 +174,9 @@ export function createHttpApp(config: AppConfig): HttpApp {
 async function startHttpTransport(config: AppConfig): Promise<McpServer> {
   const app = createHttpApp(config);
   const httpServer = createHttpServer(app.handle);
+  // 헤더나 본문을 천천히 보내며 연결을 붙잡는 요청을 끊는다
+  httpServer.headersTimeout = BODY_TIMEOUT_MS;
+  httpServer.requestTimeout = BODY_TIMEOUT_MS * 2;
 
   const { port } = config.server;
   await new Promise<void>((resolve, reject) => {
@@ -289,7 +292,9 @@ async function handleMcpRequest(
     }
   } catch (err: unknown) {
     if (err instanceof BodyError) {
-      if (!res.headersSent) sendJson(res, err.status, { error: err.message });
+      // 본문을 다 읽지 않았으므로 연결을 이어 쓰지 않는다. 응답을 보낸 뒤 끊는다.
+      res.once("finish", () => { req.destroy(); });
+      if (!res.headersSent) sendJson(res, err.status, { error: err.message }, { Connection: "close" });
       return;
     }
     log(`MCP 요청 처리 실패: ${err instanceof Error ? err.message : String(err)}`);
