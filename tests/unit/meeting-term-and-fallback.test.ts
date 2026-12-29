@@ -129,15 +129,15 @@ describe("하루 안건이 한 번에 받는 건수를 넘을 때", () => {
 
   it("상한을 넘겨 다 받지 못하면 건수와 함께 일부임을 알린다", async () => {
     const fake = createFakeApi({
-      [COMMITTEE]: (params: Params) => ({ totalCount: 9000, rows: Array.from({ length: Number(params.pSize) }, () => row("BIG", "2025-11-30")) }),
+      [COMMITTEE]: (params: Params) => ({ totalCount: 19000, rows: Array.from({ length: Number(params.pSize) }, () => row("BIG", "2025-11-30")) }),
     });
     const result = await handleMeeting(fake.api, { meeting_type: "위원회", date_from: "2025-11-30" }, LIMITS);
-    expect(result.coverage).toEqual({ agenda_rows: { total: 9000, returned: 5000 } });
-    expect(String(result.notice)).toContain("9000건 중 5000건만");
+    expect(result.coverage).toEqual({ agenda_rows: { total: 19000, returned: 10000 } });
+    expect(String(result.notice)).toContain("19000건 중 10000건만");
   });
 });
 
-describe("소위원회 전용 목록이 비었을 때", () => {
+describe("소위원회: 전용 목록이 비었을 때", () => {
   const params = { meeting_type: "소위원회", committee: "과학기술정보방송통신위원회", date_from: "2025-11-18" };
 
   it("일반 위원회 목록에서 소위원회 회의를 찾아 출처와 함께 돌려준다", async () => {
@@ -149,24 +149,24 @@ describe("소위원회 전용 목록이 비었을 때", () => {
       ],
     });
     const result = await handleMeeting(fake.api, params, LIMITS);
-    expect((result.items as Row[]).map((m) => m["회의록ID"])).toEqual(["N053754"]);
+    expect((result.items as Row[]).map((m) => [m["회의록ID"], m["출처"]])).toEqual([["N053754", "위원회 회의 목록"]]);
     expect(result.total).toBe(1);
-    expect(String(result.source)).toContain("위원회 회의 목록");
-    expect(String(result.notice)).toContain("일부만 싣습니다");
+    expect(result.sources).toEqual({ dedicated: 0, general: 1, overlap: 0 });
+    expect(String(result.notice)).toContain("일부만 실어");
   });
 
-  it("어디에도 없으면 0건의 범위를 밝힌다", async () => {
+  it("어디에도 없으면 두 출처를 모두 봤다고 밝힌다", async () => {
     const fake = createFakeApi({ VCONFSUBCCONFLIST: [], [COMMITTEE]: [row("N1", "2025-11-18", { TITLE: "제5차 전체회의" })] });
     const result = await handleMeeting(fake.api, params, LIMITS);
     expect(result.total).toBe(0);
-    expect(String(result.notice)).toContain("일반 위원회 회의 목록에서도");
+    expect(String(result.notice)).toContain("어디에서도");
   });
 
-  it("전용 목록에 있으면 대체 조회를 하지 않는다", async () => {
-    const fake = createFakeApi({ VCONFSUBCCONFLIST: [{ CONF_ID: "S1", CMIT_NM: "과학기술정보방송통신위원회", CONF_DT: "2025-11-18" }] });
-    const result = await handleMeeting(fake.api, params, LIMITS);
-    expect(result.total).toBe(1);
+  it("날짜가 없으면 전용 목록만 보고, 그 목록이 일부라는 것을 알린다", async () => {
+    const fake = createFakeApi({ VCONFSUBCCONFLIST: [{ CONF_ID: "S1", CMIT_NM: "행정안전위원회", CONF_DT: "2025-11-18" }] });
+    const result = await handleMeeting(fake.api, { meeting_type: "소위원회" }, LIMITS);
     expect(fake.paramsOf(COMMITTEE)).toEqual([]);
+    expect(String(result.notice)).toContain("일부만 싣습니다");
   });
 });
 

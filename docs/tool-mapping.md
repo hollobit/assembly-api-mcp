@@ -1,7 +1,7 @@
 # MCP 도구 매핑 가이드
 
 > 도구별 인자와 동작, 응답 형식, 설계 원칙을 정리합니다.
-> 기준: v1.1.9 (2026-12-30)
+> 기준: v1.1.10 (2026-12-30)
 > 도구가 부르는 API 코드 전체는 [mcp-api.md](mcp-api.md)에 있습니다.
 
 ---
@@ -165,18 +165,21 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 
 본회의·위원회 회의록은 다음과 같이 동작합니다.
 
-- `date_from`과 `date_to`를 모두 일 단위로 주면 그 기간을 조회합니다. 14일까지는 날짜별로, 6개월까지는 월별로 나눠 조회합니다. 6개월을 넘으면 시작일이 속한 해만 조회하므로 기간을 나눠 부르세요.
+- `date_from`과 `date_to`를 주면 그 기간을 조회합니다. 14일까지는 날짜별로, 12개월까지는 월별로, 그보다 길면 연도별로 나눠 조회합니다. 4개 연도를 넘으면 앞의 4개 연도만 조회하고 `TRUNCATED`로 답하며, `period`(실제 조회 기간)·`requested_period`·`next_args`(이어 받을 인자)를 줍니다.
+- `date_to`만 주면 거절합니다(`INVALID_PARAMETER`). 달력에 없는 날짜(`2025-02-29`, `2025-04-31`)도 거절합니다.
 - 날짜를 생략하면 올해입니다. 이전 대수를 `age`로 주면 그 대수가 시작한 해입니다.
 - `age`를 생략하면 날짜가 속한 대수를 씁니다 (예: 2018년은 20대).
 - 응답의 `period`와 `age`에 실제로 조회한 기간과 대수가 나옵니다.
 
-소위원회·국정감사 등 그 밖의 회의록 목록은 `date_from`만 쓰고 `date_to`는 쓰지 않습니다.
+소위원회는 `date_from`을 주면 전용 목록(`VCONFSUBCCONFLIST`)과 위원회 회의 목록을 합쳐 회의록ID로 중복을 뺀 결과를 줍니다. 전용 목록은 회의 일부만 싣기 때문입니다. 항목의 `출처`와 응답의 `sources`(`dedicated`·`general`·`overlap`)로 어디서 왔는지 알 수 있습니다. 날짜가 없으면 전용 목록만 조회하고 그 사실을 `notice`에 적습니다.
+
+국정감사·공청회 등 그 밖의 회의록 목록은 `date_from`~`date_to`로 거르며, `age`를 생략하면 날짜가 속한 대수를 조회합니다(걸치면 모두). 응답의 `age`/`ages`에 조회한 대수가 나옵니다.
 
 ### 4. `assembly_org` — 위원회·청원·입법예고·보도자료·입법센터
 
 | 인자 | 동작 |
 |---|---|
-| `type="committee"` | 위원회 목록. `committee_name` + `include_members=true`면 위원 명단. `lang="en"` 영문 |
+| `type="committee"` | 위원회 목록. `committee_name` + `include_members=true`면 위원 명단. `lang="en"`이면 영문 목록이며 `committee_name`도 영문으로 검색(위원 명단은 붙지 않음) |
 | `type="petition"` | 청원 목록 (`petition_status`: pending, processed, all). `petition_id`로 상세 |
 | `type="legislation_notice"` | 진행 중인 국회 입법예고. `bill_name`이나 `keyword`로 검색 |
 | `type="press"` | 보도자료. `lang="en"` 영문 |

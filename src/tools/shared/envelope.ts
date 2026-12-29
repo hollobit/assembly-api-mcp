@@ -89,6 +89,7 @@ const META_KEYS: ReadonlySet<string> = new Set([
   "period", "query", "notice", "bill_id", "petition_id", "page", "size", "api", "name",
   // 입력을 되돌려 주거나 조회 과정을 설명하는 값은 결과가 아니다
   "keywords", "keyword_totals", "ignored_filters", "fields", "coverage",
+  "ages", "sources", "requested_period", "next_args",
 ]);
 
 /** 도구가 coverage로 "전체 total건 중 returned건만 담았다"고 알린 항목이 있는지 */
@@ -293,7 +294,8 @@ export function wrapSuccess(payload: Payload, context: EnvelopeContext): Payload
   const failed = hasFailedSection(payload);
   // 실패한 조회가 있으면 "없음"·"성공"이 아니라 "확인 못 함", 일부만 받았으면 "없음"이라 단정하지 않는다
   const covered = hasPartialCoverage(payload);
-  const status = failed ? "INCOMPLETE" : partial ? "LIMITED" : empty ? "NOT_FOUND" : covered ? "TRUNCATED" : "OK";
+  // 조회하지 못한 범위가 있으면 0건이어도 "없음"이 아니다 (TRUNCATED가 NOT_FOUND보다 먼저다)
+  const status = failed ? "INCOMPLETE" : partial ? "LIMITED" : covered ? "TRUNCATED" : empty ? "NOT_FOUND" : "OK";
 
   const notice = joinNotices(ownNotice, context.keyless ? KEYLESS_NOTICE : undefined);
   const emptyHint = failed ? INCOMPLETE_HINT : partial ? LIMITED_EMPTY_HINT : context.hints?.notFound;

@@ -65,18 +65,23 @@ describe("meetingPeriod", () => {
     expect(period.to).toBe("2027-01-03");
   });
 
-  it("더 긴 범위는 월별로, 6개월을 넘으면 시작 연도로 조회한다", () => {
+  it("더 긴 범위는 월별로(12개월까지), 그보다 길면 연도별로 조회한다", () => {
     expect(meetingPeriod({ date_from: "2026-10-15", date_to: "2026-12-20" }, today).confDates)
       .toEqual(["2026-10", "2026-11", "2026-12"]);
-    expect(meetingPeriod({ date_from: "2026-01-01", date_to: "2026-12-31" }, today).confDates).toEqual(["2026"]);
+    expect(meetingPeriod({ date_from: "2025-11-01", date_to: "2026-05-31" }, today).confDates)
+      .toEqual(["2025-11", "2025-12", "2026-01", "2026-02", "2026-03", "2026-04", "2026-05"]);
+    expect(meetingPeriod({ date_from: "2024-06-01", date_to: "2026-12-31" }, today))
+      .toEqual({ confDates: ["2024", "2025", "2026"], from: "2024-06-01", to: "2026-12-31" });
   });
 });
 
 describe("아주 긴 기간", () => {
-  it("회의 기간 계산은 목록을 키우지 않고 연도 하나로 줄인다", () => {
+  it("회의 기간 계산은 목록을 키우지 않고 한도까지만 조회하며, 어디까지 봤는지 남긴다", () => {
     const started = Date.now();
     const period = meetingPeriod({ date_from: "1000-01-01", date_to: "9999-12-31" }, "2026-12-29");
-    expect(period.confDates).toEqual(["1000"]);
+    expect(period).toEqual({
+      confDates: ["1000", "1001", "1002", "1003"], from: "1000-01-01", to: "1003-12-31", requestedTo: "9999-12-31",
+    });
     expect(Date.now() - started).toBeLessThan(50);
   });
 });
