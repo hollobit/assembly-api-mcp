@@ -7,7 +7,7 @@
  * 두 API의 응답 필드(PPSR, PPSL_DT, JRCMIT_NM …)는 같으므로,
  * 입력이 의안번호인지 의안ID인지 판별해 맞는 API 하나만 호출한다.
  *
- * 제안이유·주요내용은 Open API로 제공되지 않는다 (의안원문 링크로 안내).
+ * 제안이유·주요내용은 별도 API(BPMBILLSUMMARY, 의안번호 필요)로 조회한다 — bill-sections.ts.
  */
 
 import { type ApiClient } from "../../api/client.js";
@@ -18,12 +18,18 @@ type Row = Readonly<Record<string, unknown>>;
 const BILL_NO_PATTERN = /^\d{6,8}$/;
 const LIKMS_DETAIL_URL = "https://likms.assembly.go.kr/bill/billDetail.do?billId=";
 
+/** 제안이유를 함께 받지 않았을 때 붙이는 안내 */
+export const BODY_GUIDE =
+  "제안이유·주요내용은 assembly_bill(bill_id=…, include_summary=true)로 조회합니다. 조문 전문은 상세링크의 의안원문에서 확인하세요.";
+
 export interface ResolvedBill {
   /** BILLINFODETAIL 또는 ALLBILL 원본 행 */
   readonly row: Row;
   readonly billId: string;
   readonly billNo: string;
   readonly age: number;
+  /** 열린국회정보에서 이 기록을 받아 온 시각 */
+  readonly fetchedAt?: string;
 }
 
 /** 입력이 의안번호(숫자 6~8자리)인지 판별한다. */
@@ -49,7 +55,7 @@ export async function resolveBill(
 ): Promise<ResolvedBill | undefined> {
   const key = idOrNo.trim();
   const result = isBillNo(key)
-    ? await api.fetchOpenAssembly("ALLBILL", { BILL_NO: key, pSize: 1 })
+    ? await api.fetchOpenAssembly(API_CODES.BILL_BY_NO, { BILL_NO: key, pSize: 1 })
     : await api.fetchOpenAssembly(API_CODES.BILL_DETAIL, { BILL_ID: key, pSize: 1 });
 
   const row = result.rows[0];
@@ -57,7 +63,11 @@ export async function resolveBill(
 
   const billId = String(row.BILL_ID ?? (isBillNo(key) ? "" : key));
   const billNo = String(row.BILL_NO ?? (isBillNo(key) ? key : ""));
-  return { row, billId, billNo, age: ageFromBillNo(billNo) };
+  // 필터를 무시하는 응답이 섞여도 다른 의안을 이 의안인 것처럼 돌려주지 않는다
+  if ((isBillNo(key) ? billNo : billId) !== key) {
+    throw new Error("요청한 의안과 다른 의안의 자료가 돌아와 사용하지 않았습니다.");
+  }
+  return { row, billId, billNo, age: ageFromBillNo(billNo), fetchedAt: result.fetchedAt };
 }
 
 function orNull(value: unknown): unknown {
@@ -101,7 +111,7 @@ export function formatLifecycle(row: Row): Record<string, unknown> {
 
 /** 의안 기본정보 (식별자·제안·소관위·현재 상태·링크) */
 export function formatBillCore(bill: ResolvedBill): Record<string, unknown> {
-  const { row, billId, billNo, age } = bill;
+  const { row, billId, billNo, age, fetchedAt } = bill;
   return {
     의안ID: billId || null,
     의안번호: billNo || null,
@@ -114,7 +124,9 @@ export function formatBillCore(bill: ResolvedBill): Record<string, unknown> {
     소관위원회: orNull(row.JRCMIT_NM),
     처리상태: summarizeStatus(row),
     상세링크: billId ? `${LIKMS_DETAIL_URL}${billId}` : orNull(row.LINK_URL),
-    본문안내: "제안이유·주요내용은 Open API로 제공되지 않습니다. 상세링크의 의안원문에서 확인하세요.",
+    // 심사 중인 의안은 계속 바뀐다. 언제 기준의 기록인지 함께 알린다.
+    ...(fetchedAt ? { 조회시각: fetchedAt } : {}),
+    본문안내: BODY_GUIDE,
   };
 }
 

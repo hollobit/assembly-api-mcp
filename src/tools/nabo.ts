@@ -49,11 +49,15 @@ export function registerNaboTools(
         .describe("검색어 (scSw 파라미터)"),
       page: z
         .number()
+        .int()
+        .min(1)
         .optional()
         .default(1)
         .describe("페이지 번호 (기본: 1)"),
       page_size: z
         .number()
+        .int()
+        .min(1)
         .optional()
         .default(20)
         .describe("페이지 크기 (기본: 20, 최대: 100)"),

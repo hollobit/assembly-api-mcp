@@ -19,6 +19,7 @@ import { analyzeMember } from "./member-analysis.js";
 import { handleEnglish, handleHistory } from "./member-history.js";
 import { todayKst } from "./session-schedule.js";
 import { registerAssemblyTool } from "../shared/register.js";
+import { pageParam, pageSizeParam } from "../shared/paging.js";
 
 type Row = Readonly<Record<string, unknown>>;
 type FieldMap = ReadonlyArray<readonly [string, string]>;
@@ -127,8 +128,8 @@ export function registerAssemblyMemberTool(
       mode: z.enum(["party_stats"]).optional().describe("party_stats=정당 및 교섭단체 의석수 현황"),
       lang: z.enum(["en"]).optional().describe("en이면 영문 의원 정보 (영문 이름 검색만 지원)"),
       age: z.number().optional().describe(`대수 (기본: ${CURRENT_AGE} = 제${CURRENT_AGE}대 국회)`),
-      page: z.number().optional().describe("페이지 번호 (기본: 1)"),
-      page_size: z.number().optional().describe("페이지 크기 (기본: 20, 최대: 100)"),
+      page: pageParam("페이지 번호 (기본: 1)"),
+      page_size: pageSizeParam("페이지 크기 (기본: 20, 최대: 100)"),
     },
     async (params, extra) => {
       try {

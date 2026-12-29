@@ -36,6 +36,24 @@ describe("findCatalogEntry", () => {
   });
 });
 
+describe("공식 목록에 없는 보충 항목", () => {
+  it("ALLBILLV2는 ERACO가 필수이고 제안자 구분으로 거를 수 있다", () => {
+    const entry = mustFind("ALLBILLV2");
+    expect(requiredParams(entry).map((p) => p.name)).toEqual(["ERACO"]);
+    expect(entry.params.map((p) => p.name)).toContain("PPSR_KND");
+  });
+
+  it("BPMBILLSUMMARY는 의안번호가 필수다 (의안ID로는 조회되지 않는다)", () => {
+    const entry = mustFind("bpmbillsummary");
+    expect(requiredParams(entry).map((p) => p.name)).toEqual(["BILL_NO"]);
+    expect(entry.fields.map((f) => f.name)).toContain("SUMMARY");
+  });
+
+  it("제안이유로 검색하면 찾을 수 있다", () => {
+    expect(searchCatalog({ keyword: "제안이유" }).map((e) => e.code)).toContain("BPMBILLSUMMARY");
+  });
+});
+
 describe("requiredParams", () => {
   it("PTTCNTMAIN은 ERACO가 필수다", () => {
     expect(requiredParams(mustFind("PTTCNTMAIN")).map((p) => p.name)).toEqual(["ERACO"]);

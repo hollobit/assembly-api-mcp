@@ -14,6 +14,7 @@ import { createApiClient, type ApiClient } from "../../api/client.js";
 import { API_CODES } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
 import { registerAssemblyTool } from "../shared/register.js";
+import { pageParam, pageSizeParam } from "../shared/paging.js";
 
 interface SourceInfo {
   readonly code: string;
@@ -87,8 +88,8 @@ export function registerResearchDataTool(
         .enum(SOURCES)
         .optional()
         .describe("검색 대상 (기본: all). library=국회도서관, research=입법조사처, budget=예산정책처, publications=국회사무처 발간물, future=국회미래연구원"),
-      page: z.number().optional().describe("페이지 번호 (기본: 1)"),
-      page_size: z.number().optional().describe("기관별 결과 수 (기본: 10, 최대: 100)"),
+      page: pageParam("페이지 번호 (기본: 1)"),
+      page_size: pageSizeParam("기관별 결과 수 (기본: 10, 최대: 100)"),
     },
     async (params) => {
       try {

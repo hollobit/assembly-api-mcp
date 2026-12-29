@@ -24,6 +24,8 @@ export interface ToolMeta {
   readonly description: string;
   /** 열린국회정보 키 유무와 무관한 도구(내장 카탈로그, 다른 기관 API)는 false */
   readonly usesAssemblyKey?: boolean;
+  /** page 인자로 쪽을 넘기는 도구인지. 등록할 때 스키마에서 알아낸다. */
+  readonly paged?: boolean;
 }
 
 interface TextResult {
@@ -65,7 +67,22 @@ export function finalize(
 
   const keyless = (meta.usesAssemblyKey ?? true) && !hasAssemblyKey(config);
   return toResult(
-    wrapSuccess(payload, { keyless, truncated, hints: hintsFor(meta.name, args, payload, config.profile) }),
+    wrapSuccess(payload, {
+      keyless,
+      truncated,
+      hints: hintsFor(meta.name, args, payload, config.profile),
+      // page 인자가 없는 도구(discover_apis 등)는 이어받을 쪽이 없다
+      ...(meta.paged
+        ? {
+            paging: {
+              page: typeof args.page === "number" ? args.page : undefined,
+              pageSize: typeof args.page_size === "number"
+                ? Math.min(args.page_size, config.apiResponse.maxPageSize)
+                : undefined,
+            },
+          }
+        : {}),
+    }),
     false,
   );
 }
@@ -79,20 +96,20 @@ function logSender(server: McpServer): RequestLogSender | undefined {
 export function registerAssemblyTool<Shape extends ZodRawShape>(
   server: McpServer,
   config: AppConfig,
-  meta: ToolMeta,
+  givenMeta: ToolMeta,
   schema: Shape,
   // SDK가 추론한 인자 타입을 그대로 받기 위해 느슨하게 둔다
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handler: (args: any, extra: any) => Promise<TextResult>,
 ): void {
   server.registerTool(
-    meta.name,
+    givenMeta.name,
     {
-      title: meta.title,
-      description: meta.description,
+      title: givenMeta.title,
+      description: givenMeta.description,
       inputSchema: schema,
       annotations: {
-        title: meta.title,
+        title: givenMeta.title,
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
@@ -102,6 +119,7 @@ export function registerAssemblyTool<Shape extends ZodRawShape>(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (async (rawArgs: Record<string, unknown>, extra: unknown) => {
       const args = normalizeArgs(rawArgs);
+      const meta: ToolMeta = { ...givenMeta, paged: "page" in schema };
       try {
         const noted = await runWithRequestNotes(() => handler(args, extra), logSender(server));
         return finalize(meta, config, args, noted.result, noted.truncated);

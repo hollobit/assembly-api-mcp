@@ -45,9 +45,15 @@ describe("도구별 안내", () => {
     const payload = { total: 1, items: [{ 의안번호: "2203072", 의안ID: "PRC_1" }] };
     const lite = hintsFor("assembly_bill", { bill_id: "PRC_1" }, payload, "lite").next ?? [];
     const full = hintsFor("assembly_bill", { bill_id: "PRC_1" }, payload, "full").next ?? [];
-    expect(lite).toEqual([expect.stringContaining('assembly_session(type="vote", bill_id="2203072")')]);
-    expect(full).toHaveLength(2);
-    expect(full[1]).toContain('bill_detail(bill_id="2203072"');
+    expect(lite).toEqual([
+      expect.stringContaining('assembly_session(type="vote", bill_id="2203072")'),
+      expect.stringContaining("include_summary=true"),
+    ]);
+    expect(full).toHaveLength(3);
+    expect(full[2]).toContain('bill_detail(bill_id="2203072"');
+    // 제안이유를 이미 받았으면 다시 권하지 않는다
+    const withSummary = hintsFor("assembly_bill", { bill_id: "PRC_1", include_summary: true }, payload, "lite").next ?? [];
+    expect(withSummary).toHaveLength(1);
   });
 
   it("회의록 목록은 첫 회의의 conf_id를 넣고, 상세에서는 넣지 않는다", () => {

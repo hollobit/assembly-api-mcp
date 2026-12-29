@@ -1,7 +1,7 @@
 /**
  * 의안 통합 상세 도구 (Full 전용)
  *
- * - bill_detail: 의안 기본정보 + 심사경과 + 제안자 + 회의 + 회의록 + 표결 + 예결산 통합 조회
+ * - bill_detail: 의안 기본정보 + 심사경과 + 제안자 + 회의 + 회의록 + 표결 + 예결산 + 제안이유 통합 조회
  *
  * 의안ID/의안번호 해석과 기본정보·심사경과는 shared/bill-lookup.ts 를 사용한다.
  * (BILLJUDGE·BILLRCP는 BILL_ID 필터를 무시하므로 사용하지 않는다.)
@@ -20,15 +20,23 @@ import {
   formatLifecycle,
   type ResolvedBill,
 } from "../shared/bill-lookup.js";
+import {
+  fetchBillSummary,
+  fetchCommitteeMeetings,
+  fetchLawCommitteeMeetings,
+  fetchMinutes,
+} from "../shared/bill-sections.js";
+import { pageSizeParam } from "../shared/paging.js";
 import { registerAssemblyTool } from "../shared/register.js";
 
 const ALL_FIELDS = [
-  "detail", "lifecycle", "proposers", "meetings", "minutes", "vote", "budget",
+  "detail", "lifecycle", "proposers", "meetings", "minutes", "vote", "budget", "summary",
   // v0.7 이하 호환: review/history는 lifecycle과 같은 데이터를 가리킨다
   "review", "history",
 ] as const;
 type BillField = (typeof ALL_FIELDS)[number];
 
+/** summary(제안이유)는 길어서 요청할 때만 조회한다 */
 const DEFAULT_FIELDS: readonly BillField[] = [
   "detail", "lifecycle", "proposers", "meetings", "minutes", "vote", "budget",
 ];
@@ -47,16 +55,16 @@ export function registerBillDetailTool(
     {
       name: "bill_detail",
       title: "법안 심층 조회",
-      description: "의안 1건의 모든 정보를 한 번에 조회합니다. 기본정보, 심사경과(소관위→법사위→본회의→공포), 제안자 명단, 위원회·법사위 회의, 회의록, 본회의 표결, 예결산 심사를 통합 반환.",
+      description: "의안 1건의 모든 정보를 한 번에 조회합니다. 기본정보, 심사경과(소관위→법사위→본회의→공포), 제안자 명단, 위원회·법사위 회의, 회의록, 본회의 표결, 예결산 심사를 통합 반환. fields에 summary를 넣으면 제안이유 및 주요내용도 준다.",
     },
     {
       bill_id: z.string().describe("의안 ID(PRC_…) 또는 의안번호(예: 2203072)"),
       fields: z
         .array(z.enum(ALL_FIELDS))
         .optional()
-        .describe("조회 항목 (기본: 전체). detail, lifecycle, proposers, meetings, minutes, vote, budget"),
+        .describe("조회 항목 (기본: summary를 뺀 전체). detail, lifecycle, proposers, meetings, minutes, vote, budget, summary(제안이유 및 주요내용 — 조문 전문은 아님)"),
       age: z.number().optional().describe("대수 (생략 시 의안번호에서 자동 판별)"),
-      page_size: z.number().optional().describe("제안자·회의 목록 최대 건수 (기본: 100, 최대: 100)"),
+      page_size: pageSizeParam("제안자·회의 목록 최대 건수 (기본: 100, 최대: 100)"),
     },
     async (params) => {
       try {
@@ -102,15 +110,18 @@ async function buildResponse(
   age: number,
   pSize: number,
 ): Promise<Record<string, unknown>> {
-  const { billId } = bill;
+  const { billId, billNo } = bill;
   const skip = Promise.resolve(undefined);
+  const wantsSummary = selected.has("summary");
 
-  const [proposers, meetings, minutes, vote, budget] = await Promise.allSettled([
+  const [proposers, meetings, minutes, vote, budget, summary] = await Promise.allSettled([
     selected.has("proposers") && billId ? fetchProposers(api, billId, pSize) : skip,
     selected.has("meetings") && billId ? fetchMeetings(api, billId, pSize) : skip,
     selected.has("minutes") && billId ? fetchMinutes(api, billId, pSize) : skip,
     selected.has("vote") && billId ? fetchVote(api, billId, age) : skip,
     selected.has("budget") && billId ? fetchBudget(api, billId) : skip,
+    // 등록된 제안이유가 없으면 null (조회 실패와 구분된다)
+    wantsSummary ? loadSummary(api, billNo) : skip,
   ]);
 
   const sections: readonly (readonly [string, PromiseSettledResult<unknown>])[] = [
@@ -119,6 +130,7 @@ async function buildResponse(
     ["minutes", minutes],
     ["vote", vote],
     ["budget", budget],
+    ["summary", summary],
   ];
 
   const settled: Record<string, unknown> = {};
@@ -132,10 +144,23 @@ async function buildResponse(
 
   return {
     bill_id: billId,
-    ...(selected.has("detail") ? { detail: formatBillCore(bill) } : {}),
+    ...(selected.has("detail") ? { detail: detailCore(bill, wantsSummary) } : {}),
     ...(selected.has("lifecycle") ? { lifecycle: formatLifecycle(bill.row) } : {}),
     ...settled,
   };
+}
+
+/** 제안이유를 함께 주는 응답에는 "따로 조회하라"는 안내를 빼고, 아니면 이 도구의 호출법으로 안내한다. */
+function detailCore(bill: ResolvedBill, wantsSummary: boolean): Record<string, unknown> {
+  const { 본문안내: _guide, ...core } = formatBillCore(bill);
+  return wantsSummary
+    ? core
+    : { ...core, 본문안내: '제안이유·주요내용은 bill_detail(bill_id=…, fields=["summary"])로 조회합니다. 조문 전문은 상세링크의 의안원문에서 확인하세요.' };
+}
+
+async function loadSummary(api: ApiClient, billNo: string): Promise<{ text: string | null }> {
+  if (!billNo) throw new Error("의안번호를 확인하지 못해 제안이유를 조회하지 못했습니다.");
+  return { text: (await fetchBillSummary(api, billNo)) ?? null };
 }
 
 // -- fetchers ----------------------------------------------------------------
@@ -146,38 +171,10 @@ async function fetchMeetings(
   pSize: number,
 ): Promise<Record<string, unknown>> {
   const [committee, law] = await Promise.all([
-    api.fetchOpenAssembly(API_CODES.BILL_COMMITTEE_CONF, { BILL_ID: billId, pSize }),
-    api.fetchOpenAssembly(API_CODES.BILL_LAW_COMMITTEE_CONF, { BILL_ID: billId, pSize }),
+    fetchCommitteeMeetings(api, billId, pSize),
+    fetchLawCommitteeMeetings(api, billId, pSize),
   ]);
-
-  return {
-    committee_meetings: committee.rows.map((r) => ({
-      회의명: r.JRCMIT_CONF_NM ?? null,
-      회의일: r.JRCMIT_CONF_DT ?? null,
-      결과: r.JRCMIT_CONF_RSLT ?? null,
-    })),
-    law_committee_meetings: law.rows.map((r) => ({
-      회의명: r.LWCMIT_CONF_NM ?? null,
-      회의일: r.LWCMIT_CONF_DT ?? null,
-      결과: r.LWCMIT_CONF_RSLT ?? null,
-    })),
-  };
-}
-
-async function fetchMinutes(
-  api: ApiClient,
-  billId: string,
-  pSize: number,
-): Promise<readonly Record<string, unknown>[]> {
-  const result = await api.fetchOpenAssembly("VCONFBILLCONFLIST", { BILL_ID: billId, pSize });
-  return result.rows.map((r) => ({
-    회의종류: r.CONF_KND ?? null,
-    회기: r.SESS ?? null,
-    차수: r.DGR ?? null,
-    회의일: formatCompactDate(r.CONF_DT),
-    회의록ID: r.CONF_ID ?? null,
-    회의록URL: r.DOWN_URL ?? null,
-  }));
+  return { committee_meetings: committee, law_committee_meetings: law };
 }
 
 async function fetchVote(
@@ -215,13 +212,4 @@ async function fetchBudget(
   const preliminaryRows = preliminary.status === "fulfilled" ? preliminary.value.rows : [];
   if (reviewRows.length === 0 && preliminaryRows.length === 0) return undefined;
   return { review: reviewRows, preliminary: preliminaryRows };
-}
-
-/** "20241126        " → "2024-11-26" */
-function formatCompactDate(value: unknown): string | null {
-  const text = String(value ?? "").trim();
-  if (/^\d{8}$/.test(text)) {
-    return `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`;
-  }
-  return text || null;
 }

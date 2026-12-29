@@ -1,6 +1,6 @@
 # MCP 도구가 쓰는 국회 API 코드
 
-> 기준: v1.1.2 (2026-12-29)
+> 기준: v1.1.3 (2026-12-29)
 > API명과 필수 인자는 서버에 내장된 카탈로그(`src/api/catalog.generated.ts`)의 값입니다.
 > 도구의 인자와 동작은 [tool-mapping.md](tool-mapping.md)를 참조하세요.
 
@@ -8,7 +8,7 @@
 
 | 출처 | API 수 | 접근 방법 | 인증키 |
 |---|---|---|---|
-| 열린국회정보 (open.assembly.go.kr) | 281개 (호출 코드가 확인된 것 276개) | 전용 도구 또는 `query_assembly` | `ASSEMBLY_API_KEY` (선택. 없으면 호출당 5건. HTTP 서버는 접속자가 키를 보내지 않으면 서버의 키를 쓰며, `SHARE_SERVER_KEY=false`로 끌 수 있음) |
+| 열린국회정보 (open.assembly.go.kr) | 공식 목록 281개 (호출 코드가 확인된 것 276개) + 보충 2개(`ALLBILLV2`, `BPMBILLSUMMARY`) | 전용 도구 또는 `query_assembly` | `ASSEMBLY_API_KEY` (선택. 없으면 호출당 5건. HTTP 서버는 접속자가 키를 보내지 않으면 서버의 키를 쓰며, `SHARE_SERVER_KEY=false`로 끌 수 있음) |
 | 국민참여입법센터 (lawmaking.go.kr) | 8개 | `assembly_org type="lawmaking"` | `LAWMKING_OC` (필수) |
 | 국회예산정책처 (nabo.go.kr) | 3개 | `get_nabo` | `NABO_API_KEY` (필수) |
 
@@ -55,7 +55,7 @@
 | `ALLBILL` | 의안정보 통합 API | `BILL_NO` | bill_id (의안번호): 상세·심사경과 |
 | `BILLINFODETAIL` | 의안 상세정보 | `BILL_ID` | bill_id (의안ID): 상세·심사경과 |
 | `BILLINFOPPSR` | 의안 제안자정보 | `BILL_ID` | bill_id: 제안자 명단 |
-| `BILLJUDGE` | 의안 심사정보(예ㆍ결산 제외) | - | keywords + include_history: 심사이력 |
+| `ALLBILL` | 의안정보 통합 API | `BILL_NO` | keywords + include_history: 처리 경과 (bill_type을 주면 검색 결과에서 바로 읽음) |
 | `BILLJUDGECONF` | 의안 위원회심사 회의정보 조회 | `BILL_ID` | keywords + include_history: 위원회 회의 |
 | `VCONFBILLCONFLIST` | 의안별 회의록 목록 | `BILL_ID` | keywords + include_history: 의안별 회의록 |
 | `BILLCNTMAIN` | 처리 의안통계(총괄) | `ERACO` | mode="stats": 총괄 |

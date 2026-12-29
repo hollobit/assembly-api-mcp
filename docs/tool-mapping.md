@@ -1,7 +1,7 @@
 # MCP 도구 매핑 가이드
 
 > 도구별 인자와 동작, 응답 형식, 설계 원칙을 정리합니다.
-> 기준: v1.1.2 (2026-12-29)
+> 기준: v1.1.3 (2026-12-29)
 > 도구가 부르는 API 코드 전체는 [mcp-api.md](mcp-api.md)에 있습니다.
 
 ---
@@ -39,6 +39,10 @@ assembly_session(date_from="2026-12-29")    → 일정
 
 ### 5. 일부가 실패해도 나머지는 돌려준다
 
+응답이 약 40,000자를 넘으면 가장 큰 목록을 줄이고 `truncated`에 뺀 건수를 남깁니다. 쪽을 넘기는 목록(`items`)을 줄였으면 `status`가 `TRUNCATED`이고, `next`가 `다음 페이지: page_size=25, page=2`처럼 남은 건수에 맞는 위치를 알려 줍니다. 딱 나누어떨어지지 않는 위치에서는 `같은 범위 다시 받기: …`로 그 쪽을 더 작은 크기로 처음부터 다시 받게 합니다.
+
+`page`와 `page_size`는 1 이상의 정수만 받습니다.
+
 여러 API를 함께 부르는 도구는 실패한 부분을 응답에 표시하고 나머지를 돌려줍니다. 실패를 빈 결과로 숨기지 않습니다. 일부 조회가 실패해 결과를 확정할 수 없으면 `status`가 `INCOMPLETE`입니다. 실패한 항목은 `section_errors`나 해당 항목의 `error`에 나옵니다.
 
 ---
@@ -51,7 +55,7 @@ assembly_session(date_from="2026-12-29")    → 일정
 
 | 항목 | 뜻 |
 |---|---|
-| `status` | `OK`, `NOT_FOUND`, `LIMITED`, `INCOMPLETE` 또는 오류 코드 |
+| `status` | `OK`, `NOT_FOUND`, `LIMITED`, `TRUNCATED`, `INCOMPLETE` 또는 오류 코드 |
 | `total` / `returned` | 전체 건수 / 이번에 받은 건수 |
 | `notice` | 체험 모드이거나 일부만 받았을 때의 안내 |
 | `hint` | 결과가 없거나 오류일 때 무엇을 바꾸면 되는지 |
@@ -96,9 +100,9 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 |---|---|
 | `bill_name` 또는 `keyword`, `proposer`, `committee` | 의안 검색. `status`와 `bill_type`을 생략하면 의원 발의 법률안만 |
 | `status` | `all`(기본), `pending` 계류, `processed` 처리, `recent` 최근 본회의 처리 |
-| `bill_id` | 의안ID(PRC_…)나 의안번호로 상세, 제안자, 심사경과 |
+| `bill_id` | 의안ID(PRC_…)나 의안번호로 상세, 제안자, 심사경과, 조회시각. `include_summary=true`면 제안이유 및 주요내용까지 |
 | `bill_type` | `alternative` 위원회 대안·위원회안, `government` 정부 제출, `all` 의원·위원장·정부 모두 |
-| `keywords="AI,인공지능"` | 여러 키워드 추적 (최대 5개). `include_history=true`면 심사이력 포함 |
+| `keywords="AI,인공지능"` | 여러 키워드 추적 (최대 5개). `page_size`는 키워드별 건수(기본 10). `bill_type`을 함께 줄 수 있음. `include_history=true`면 상위 5건의 처리 경과·소관위 회의·회의록 포함 |
 | `mode="stats"` | 총괄·발의주체별·역대 통계. `stats_detail=true`면 위원회별·의안종류별·계류의안까지 |
 | `lang="en"` + `status="recent"` | 영문 최신 처리 의안 |
 
@@ -111,7 +115,13 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 
 `bill_type` 없이 법안명으로 검색하면 의원 발의안만 찾으므로, `next`(결과가 없으면 `hint`)에 `bill_type="all"`로 다시 찾는 호출을 안내합니다. `proposer`를 함께 준 검색에는 나오지 않습니다.
 
-제안이유·주요내용 본문은 API로 제공되지 않아 상세링크를 돌려줍니다.
+추적 모드(`keywords`)는 쪽을 넘기지 않습니다. 키워드마다 앞에서 `page_size`건씩 모으고, 키워드별 전체 건수를 `keyword_totals`에 싣습니다. `bill_name`·`proposer`·`committee`·`status`·`page`는 적용되지 않으며, 준 경우 `ignored_filters`와 `notice`로 알립니다.
+
+`include_history=true`의 처리 경과(`histories`)는 의안번호로 확정한 그 의안의 기록입니다. 의안 심사정보 API(`BILLJUDGE`)는 의안명·의안ID·의안번호 필터를 모두 무시하고 전체 목록을 주므로 쓰지 않습니다(1.1.2까지는 이 API 때문에 다른 의안의 이력이 붙었습니다). 요청과 다른 의안의 자료가 돌아오면 붙이지 않고 `section_errors`에 남깁니다.
+
+제안이유 및 주요내용은 `include_summary=true`(상세 모드)로 받습니다. `BPMBILLSUMMARY`를 의안번호로 조회하며, 조문 전문은 아닙니다. 요청하지 않으면 조회 방법을 `본문안내`로 돌려줍니다.
+
+의안 1건 조회(`BILL_ID`·`BILL_NO`가 들어간 요청)는 5분간 캐시합니다(`CACHE_TTL_BILL`). 응답의 `조회시각`이 그 기록을 받아 온 시각입니다.
 
 ### 3. `assembly_session` — 일정·회의록·표결
 
@@ -172,14 +182,14 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 
 ### 5. `discover_apis` — API 탐색
 
-내장 카탈로그(281개)에서 찾으므로 인증키와 네트워크가 필요 없습니다.
+내장 카탈로그(283개: 공식 목록 281개 + 목록에 없지만 호출되는 `ALLBILLV2`·`BPMBILLSUMMARY`)에서 찾으므로 인증키와 네트워크가 필요 없습니다.
 
 | 인자 | 동작 |
 |---|---|
 | `keyword`, `category` | API 검색. `api_code`와 필수·선택 인자를 돌려줌 |
 | `api_code` | API 1개의 인자와 출력 필드 |
 
-`total`은 카탈로그 전체 수(281), `matched`가 검색에 맞은 수입니다.
+`total`은 카탈로그 전체 수(283), `matched`가 검색에 맞은 수입니다.
 
 ### 6. `query_assembly` — API 직접 호출
 
@@ -197,7 +207,7 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 
 ### 7. `bill_detail` — 의안 1건 심층
 
-`bill_id`(필수)에 의안ID나 의안번호를 줍니다. `fields`를 생략하면 전부 조회합니다.
+`bill_id`(필수)에 의안ID나 의안번호를 줍니다. `fields`를 생략하면 `summary`를 뺀 전부를 조회합니다.
 
 | `fields` | 내용 |
 |---|---|
@@ -208,6 +218,7 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 | `minutes` | 의안별 회의록 |
 | `vote` | 본회의 표결 집계 |
 | `budget` | 예결산 심사·예비심사 |
+| `summary` | 제안이유 및 주요내용 (`{ text }`). 길어서 `fields`에 넣을 때만 조회. 조문 전문은 아님 |
 
 ### 8. `committee_detail` — 위원회 심층
 
@@ -256,7 +267,7 @@ Lite에서는 `assembly_org(committee_name="…", include_members=true)`로 위�
 
 | 출처 | API 수 | 접근 |
 |---|---|---|
-| 열린국회정보 | 281개 (호출 코드가 확인된 것 276개) | 전용 도구 + `query_assembly` |
+| 열린국회정보 | 공식 목록 281개 (호출 코드가 확인된 것 276개) + 보충 2개 | 전용 도구 + `query_assembly` |
 | 국민참여입법센터 | 8개 | `assembly_org type="lawmaking"` |
 | 국회예산정책처 | 3개 | `get_nabo` |
 

@@ -36,7 +36,8 @@ describe("열린국회정보 최상위 RESULT 응답 처리", () => {
     mockJson(topLevelResult("INFO-200", "해당하는 데이터가 없습니다."));
     const client = createApiClient(createTestConfig());
     const result = await client.fetchOpenAssembly("ANY");
-    expect(result).toEqual({ totalCount: 0, rows: [] });
+    expect(result).toMatchObject({ totalCount: 0, rows: [] });
+    expect(result.fetchedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
   it.each([

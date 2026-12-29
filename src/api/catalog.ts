@@ -5,7 +5,8 @@
  * 열린국회정보의 API별 명세서에서 추출한 것으로, 호출 코드·요청인자·출력 필드를 담는다.
  */
 
-import { CATALOG_ENTRIES } from "./catalog.generated.js";
+import { CATALOG_ENTRIES as GENERATED_ENTRIES } from "./catalog.generated.js";
+import { EXTRA_CATALOG_ENTRIES } from "./catalog-extra.js";
 
 export interface CatalogParam {
   readonly name: string;
@@ -32,6 +33,15 @@ export interface CatalogEntry {
   readonly params: readonly CatalogParam[];
   readonly fields: readonly CatalogField[];
 }
+
+const generatedCodes: ReadonlySet<string> = new Set(
+  GENERATED_ENTRIES.flatMap((e) => (e.code ? [e.code.toLowerCase()] : [])),
+);
+/** 공식 목록에서 만든 항목 + 목록에 없지만 호출되는 보충 항목 (같은 코드는 공식 항목 우선) */
+const CATALOG_ENTRIES: readonly CatalogEntry[] = [
+  ...GENERATED_ENTRIES,
+  ...EXTRA_CATALOG_ENTRIES.filter((e) => e.code !== null && !generatedCodes.has(e.code.toLowerCase())),
+];
 
 const byCode: ReadonlyMap<string, CatalogEntry> = new Map(
   CATALOG_ENTRIES.filter((e) => e.code !== null).map((e) => [e.code!.toLowerCase(), e]),

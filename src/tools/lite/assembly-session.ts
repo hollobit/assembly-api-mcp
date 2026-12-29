@@ -14,6 +14,7 @@ import { handleSchedule } from "./session-schedule.js";
 import { handleVote } from "./session-vote.js";
 import { handleMeeting } from "./session-meeting.js";
 import { registerAssemblyTool } from "../shared/register.js";
+import { pageParam, pageSizeParam } from "../shared/paging.js";
 
 type SessionType = "schedule" | "meeting" | "vote";
 // -- Auto-detection -----------------------------------------------------------
@@ -59,8 +60,8 @@ export function registerAssemblySessionTool(server: McpServer, config: AppConfig
         .describe("본회의 처리안건 유형 (vote 모드)"),
       lang: z.enum(["en"]).optional().describe("언어: en이면 영문 API 사용 (schedule 모드만 지원)"),
       age: z.number().optional().describe(`대수 (기본: ${CURRENT_AGE} = 제${CURRENT_AGE}대 국회)`),
-      page: z.number().optional().describe("페이지 번호 (기본: 1)"),
-      page_size: z.number().optional().describe("페이지 크기 (기본: 20, 최대: 100)"),
+      page: pageParam("페이지 번호 (기본: 1)"),
+      page_size: pageSizeParam("페이지 크기 (기본: 20, 최대: 100)"),
     },
     async (params) => {
       try {
