@@ -15,7 +15,7 @@
         "ref": "main"
       },
       "description": "Korean National Assembly data for Claude via the official 열린국회정보 Open API: members, bills, votes, schedules, meeting records, petitions and research reports. 국회의원·법안·표결·일정·회의록·청원·연구자료를 한국어로 물어보면 공식 데이터로 답합니다. 인증키 없이 바로 체험할 수 있습니다.",
-      "version": "1.1.5",
+      "version": "1.1.6",
       "author": {
         "name": "hollobit"
       },

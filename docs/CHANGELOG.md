@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.6] - 2026-12-29
+
+1.1.5 공개 배포본 검토에서 나온 세 가지를 고쳤습니다. 모두 `assembly_bill`이며 도구와 인자 이름은 그대로입니다.
+
+### Fixed
+
+- **지난 대수 통계에 현재 대수의 계류 표가 섞이던 문제**: `assembly_bill(mode="stats", age=21, stats_detail=true)`의 `pending_stats`에 22대 위원회별 계류 표(계 17,273건)가 실렸습니다. 이 표의 API(`BILLCNTRSVT`)는 대수 조건을 받지 않고 늘 현재 대수의 현황만 줍니다. 지난 대수에서는 이 API를 부르지 않고 `pending_stats: null`과 사유를 `notice`로 알립니다. 현재 대수에서는 표에 `scope`(대수·범위·출처·조회시각)를 함께 싣습니다. 총괄 표(`main`)와는 집계 단위·시점이 달라 계류 합계가 다를 수 있다는 점도 `scope`에 적었습니다.
+- **간편 상세 조회가 대수를 검사하지 않던 문제**: `assembly_bill(bill_id="2206772", age=21)`이 22대 의안을 `OK`로 돌려줬습니다. `bill_detail`·`assembly_session`과 같은 검사를 써서, 의안에서 읽은 대수와 다른 `age`는 `strict`와 무관하게 `INVALID_PARAMETER`로 거절합니다. 의안번호와 의안ID 모두 같습니다.
+- **통계·상세 모드가 쓰지 않는 조건을 말없이 버리던 문제**: `mode="stats"`에 `bill_name`을 주면 그 법률의 통계가 아니라 전체 통계가 아무 표시 없이 나왔고, `bill_id`와 `bill_name`을 함께 주면 `bill_name`이 무시됐습니다. 이제 모든 모드에서 반영하지 못한 조건을 `ignored_filters`와 `notice`로 알리고, `strict=true`면 조회 전에 거절합니다.
+- **역대 의안 통계(`historical_stats`)가 한 번도 실리지 않던 문제**: 이 API는 대수를 `"20대 국회"` 형식으로 받는데 `"제20대"`를 보내 항상 0행이었습니다. 임기가 끝난 대수(제20대 이하)를 조회하면 그 대수의 행 하나를 싣습니다. 현재 자료가 없는 대수에서는 항목이 없습니다.
+
+### Changed
+
+- 모드별 허용 인자를 표 하나(`src/tools/lite/bill-args.ts`)로 관리합니다. 통계 모드는 `src/tools/lite/bill-stats.ts`로 나눴습니다.
+- `ignored_filters`에 실리는 이름이 늘었습니다. 검색 모드의 `include_history`·`include_summary`·`stats_detail`, `status="recent"`가 아닌 검색의 `lang`, 추적 모드의 `include_summary`·`lang`, 선택된 모드와 다른 `mode`가 포함됩니다. `strict=true`로 호출하던 곳에서는 이런 조합이 새로 `INVALID_PARAMETER`가 됩니다.
+- 1.1.5까지 `OK`였던 `assembly_bill(bill_id=…, age=다른 대수)`가 `INVALID_PARAMETER`가 됩니다. `age`는 생략하면 됩니다.
+
 ## [1.1.5] - 2026-12-29
 
 1.1.4 공개 배포본 검토에서 나온, 정상(`OK`)처럼 보이지만 틀린 응답 세 가지를 막았습니다. 도구 이름은 그대로이고 `assembly_bill`에 `strict` 인자가 하나 늘었습니다.

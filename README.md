@@ -110,6 +110,13 @@ node dist/index.js setup --local     # 이 폴더의 빌드를 클라이언트�
 
 > **전체 변경사항:** [CHANGELOG](docs/CHANGELOG.md) | **이전 버전에서 올리기:** [MIGRATION.md](MIGRATION.md)
 
+### v1.1.6 — 통계 표의 범위, 모드가 쓰지 않는 조건 알림 (2026-12-29)
+
+- 지난 대수 통계(`mode="stats", age=21, stats_detail=true`)에 22대의 위원회별 계류 표가 섞여 나오던 문제를 고쳤습니다. 이 표는 현재 대수의 자료뿐이라 지난 대수에서는 싣지 않고 사유를 알립니다.
+- `assembly_bill(bill_id=…, age=…)`도 `bill_detail`처럼 의안의 실제 대수와 다른 `age`를 거절합니다.
+- 통계·상세 모드에 그 모드가 쓰지 않는 조건(`bill_name` 등)을 주면 `ignored_filters`로 알리고, `strict=true`면 거절합니다.
+- 한 번도 실리지 않던 역대 의안 통계를 고쳤습니다. 임기가 끝난 대수를 조회하면 그 대수의 행이 나옵니다.
+
 ### v1.1.5 — 대수 검증, 체험 모드 쪽 넘기기 (2026-12-29)
 
 - 지난 대수(`age=21`)와 `status="pending"`을 함께 주면 22대 계류안이 `OK`로 오던 문제를 고쳤습니다. 계류 의안은 현재 대수만 조회할 수 있어 `INVALID_PARAMETER`로 거절합니다.

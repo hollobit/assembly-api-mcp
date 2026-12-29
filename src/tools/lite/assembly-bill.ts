@@ -6,7 +6,7 @@
  * 모드 자동 감지:
  * - bill_id 제공 → detail (BILL_DETAIL + BILL_PROPOSERS)
  * - keywords 제공 → track (키워드 병렬 검색 + 처리 경과, bill-track.ts)
- * - mode="stats"  → stats (5개 통계 API 병렬 호출)
+ * - mode="stats"  → stats (통계 API 병렬 호출, bill-stats.ts)
  * - 그 외         → search (status별 API 코드 매핑)
  */
 
@@ -17,18 +17,19 @@ import { createApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
 import { invalidParameter } from "../../api/errors.js";
 import { formatToolError } from "../helpers.js";
-import { resolveBill, fetchProposers, formatBillCore, formatLifecycle, isBillNo } from "../shared/bill-lookup.js";
+import { resolveBill, assertBillAge, fetchProposers, formatBillCore, formatLifecycle, isBillNo } from "../shared/bill-lookup.js";
 import { fetchBillSummary } from "../shared/bill-sections.js";
 import { pageParam, pageSizeParam } from "../shared/paging.js";
 import { handleTrack, PROPOSER_KIND_BY_TYPE, type ProgressSender } from "./bill-track.js";
 import { registerAssemblyTool } from "../shared/register.js";
+import { type BillToolMode, ignoredArgs, assertNothingIgnored, ignoredNotice, withIgnored } from "./bill-args.js";
+import { handleStats } from "./bill-stats.js";
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
 type BillStatus = "all" | "pending" | "processed" | "recent";
-type BillMode = "search" | "track" | "stats";
 
 const STATUS_API_MAP: Readonly<Record<BillStatus, string>> = {
   all: API_CODES.MEMBER_BILLS,
@@ -38,17 +39,6 @@ const STATUS_API_MAP: Readonly<Record<BillStatus, string>> = {
 };
 
 const AGE_NOT_REQUIRED: ReadonlySet<BillStatus> = new Set(["pending"]);
-
-const STATS_API_CODES: readonly { readonly key: string; readonly code: string }[] = [
-  { key: "main", code: API_CODES.BILL_STATS_MAIN },
-  { key: "committee", code: API_CODES.BILL_STATS_COMMITTEE },
-  { key: "proposer", code: API_CODES.BILL_STATS_PROPOSER },
-  { key: "law_division", code: API_CODES.BILL_STATS_LAW_DIV },
-  { key: "law_committee", code: API_CODES.BILL_STATS_LAW_COMMITTEE },
-];
-
-/** stats 모드 기본 조회 대상 */
-const SUMMARY_STATS: ReadonlySet<string> = new Set(["main", "proposer"]);
 
 const DEFAULT_SEARCH_PAGE_SIZE = 20;
 const MAX_CO_PROPOSERS = 5;
@@ -87,23 +77,13 @@ function detectMode(params: {
   readonly keywords?: string;
   readonly mode?: string;
   readonly bill_type?: string;
-}): BillMode | "detail" {
+}): BillToolMode {
   if (params.bill_id) return "detail";
   if (params.keywords) return "track";
   // 추적 모드인데 키워드가 없으면 무관한 전체 목록이 나가지 않게 막는다
   if (params.mode === "track") throw new Error('필수 인자가 빠졌습니다: keywords (예: keywords="AI,인공지능")');
   if (params.mode === "stats") return "stats";
   return "search";
-}
-
-/** 추적 모드가 받지 않는 인자 중 호출자가 값을 준 것 */
-function ignoredInTrack(params: Readonly<Record<string, unknown>>): readonly string[] {
-  const given = (name: string): boolean => params[name] !== undefined && params[name] !== "";
-  return [
-    ...["bill_name", "keyword", "proposer", "committee"].filter(given),
-    ...(given("status") && params.status !== "all" ? ["status"] : []),
-    ...(typeof params.page === "number" && params.page > 1 ? ["page"] : []),
-  ];
 }
 
 function buildSearchQuery(
@@ -149,7 +129,6 @@ async function searchAllProposers(
   api: ReturnType<typeof createApiClient>,
   params: {
     readonly bill_type: string;
-    readonly strict?: boolean;
     readonly bill_name?: string;
     readonly proposer?: string;
     readonly status?: string;
@@ -161,12 +140,6 @@ async function searchAllProposers(
   maxPageSize: number,
 ): Promise<{ content: { type: "text"; text: string }[] }> {
   const kind = PROPOSER_KIND_BY_TYPE[params.bill_type];
-  // 통합 API가 받지 않는 조건은 조용히 버리지 않고 알린다
-  const ignored = [
-    ...(params.proposer ? ["proposer"] : []),
-    ...(params.status && params.status !== "all" ? ["status"] : []),
-  ];
-  assertNothingIgnored(params.strict, ignored, "bill_type 검색");
   const result = await api.fetchOpenAssembly(API_CODES.ALL_BILLS, {
     ERACO: `제${String(params.age ?? CURRENT_AGE)}대`,
     ...(params.bill_name ? { BILL_NM: params.bill_name } : {}),
@@ -181,9 +154,6 @@ async function searchAllProposers(
       text: JSON.stringify({
         total: result.totalCount,
         items: result.rows.map(formatSearchRow),
-        ...(ignored.length > 0
-          ? { ignored_filters: ignored, notice: `bill_type을 주면 ${ignored.join("·")} 조건은 적용되지 않습니다. 이 조건으로 찾으려면 bill_type 없이 검색하세요.` }
-          : {}),
       }),
     }],
   };
@@ -198,14 +168,6 @@ function assertPendingAge(status: BillStatus | undefined, age: number | undefine
   throw invalidParameter(
     `age 값이 올바르지 않습니다: 계류 의안(status="pending")은 현재 대수(제${String(CURRENT_AGE)}대)만 조회할 수 있는데 age=${String(age)}을 주었습니다. ` +
     `지난 대수에서 처리되지 못한 의안은 임기만료로 폐기되어 계류가 아닙니다. age를 빼거나, 그 대수의 의안은 status="processed" 또는 "all"로 찾으세요.`,
-  );
-}
-
-/** strict=true면 적용하지 못한 조건이 하나라도 있을 때 조회하지 않고 거절한다. */
-function assertNothingIgnored(strict: boolean | undefined, ignored: readonly string[], reason: string): void {
-  if (!strict || ignored.length === 0) return;
-  throw invalidParameter(
-    `조건을 모두 적용할 수 없어 올바르지 않습니다(strict=true): ${reason}에서는 ${ignored.join("·")} 조건이 적용되지 않습니다. 그 조건을 빼거나 strict를 끄세요.`,
   );
 }
 
@@ -229,7 +191,7 @@ async function summarySection(
 
 async function handleDetail(
   api: ReturnType<typeof createApiClient>,
-  params: { readonly bill_id: string; readonly include_summary?: boolean },
+  params: { readonly bill_id: string; readonly include_summary?: boolean; readonly age?: number },
 ): Promise<{ content: { type: "text"; text: string }[] }> {
   const key = params.bill_id.trim();
   // 의안ID를 받았으면 발의자 명단을 기본정보와 동시에 조회한다 (의안번호는 ID를 알아낸 뒤에야 가능)
@@ -246,6 +208,9 @@ async function handleDetail(
       }],
     };
   }
+
+  // bill_detail·표결 조회와 같은 기준으로, 의안의 실제 대수와 다른 age는 거절한다
+  assertBillAge(bill, params.age);
 
   // 발의자 명단은 실패해도 상세 응답을 막지 않는다
   const [proposers, summary] = await Promise.all([
@@ -293,7 +258,6 @@ async function handleSearch(
     readonly page?: number;
     readonly page_size?: number;
     readonly bill_type?: string;
-    readonly strict?: boolean;
     readonly lang?: string;
   },
   maxPageSize: number,
@@ -333,69 +297,6 @@ async function handleSearch(
     content: [{
       type: "text" as const,
       text: JSON.stringify({ total: result.totalCount, items: formatted }),
-    }],
-  };
-}
-
-async function handleStats(
-  api: ReturnType<typeof createApiClient>,
-  params: { readonly age?: number; readonly detail?: boolean },
-): Promise<{ content: { type: "text"; text: string }[] }> {
-  const age = params.age ?? CURRENT_AGE;
-  // 세부 통계(위원회별 등)는 응답이 2만 자를 넘어 요청할 때만 조회한다
-  const targets = params.detail
-    ? STATS_API_CODES
-    : STATS_API_CODES.filter(({ key }) => SUMMARY_STATS.has(key));
-
-  // 처리 의안통계 5종은 ERACO("제22대") 필수, 계류·역대 통계는 인자 없이 전체를 준다
-  const eraco = `제${age}대`;
-  const loadTargets = Promise.all(
-    targets.map(({ key, code }) =>
-      api
-        .fetchOpenAssembly(code, { ERACO: eraco, pSize: 100 })
-        .then((result) => ({ key, total: result.totalCount, rows: result.rows, error: undefined as string | undefined }))
-        .catch((err: unknown) => ({
-          key,
-          total: 0,
-          rows: [] as readonly Record<string, unknown>[],
-          error: String(err) as string | undefined,
-        })),
-    ),
-  );
-  const loadExtras = Promise.allSettled([
-    params.detail
-      ? api.fetchOpenAssembly("BILLCNTRSVT", { pSize: 100 })
-      : Promise.reject(new Error("세부 통계 생략")),
-    api.fetchOpenAssembly("nzivskufaliivfhpb", { ERACO: eraco, pSize: 100 }),
-  ]);
-  // 통계 API는 서로 의존하지 않으므로 한꺼번에 기다린다
-  const [results, [pendingStatsResult, historicalStatsResult]] = await Promise.all([loadTargets, loadExtras]);
-
-  const stats: Record<string, unknown> = {
-    age,
-    ...(params.detail ? {} : { notice: "총괄·발의주체별 통계입니다. 위원회별·의안종류별·계류 통계는 stats_detail=true로 조회하세요." }),
-  };
-  for (const { key, total, rows, error } of results) {
-    stats[key] = error ? { total, items: rows, error } : { total, items: rows };
-  }
-
-  if (pendingStatsResult.status === "fulfilled" && pendingStatsResult.value.rows.length > 0) {
-    stats.pending_stats = {
-      total: pendingStatsResult.value.totalCount,
-      items: pendingStatsResult.value.rows,
-    };
-  }
-  if (historicalStatsResult.status === "fulfilled" && historicalStatsResult.value.rows.length > 0) {
-    stats.historical_stats = {
-      total: historicalStatsResult.value.totalCount,
-      items: historicalStatsResult.value.rows,
-    };
-  }
-
-  return {
-    content: [{
-      type: "text" as const,
-      text: JSON.stringify(stats),
     }],
   };
 }
@@ -452,7 +353,7 @@ export function registerAssemblyBillTool(
       strict: z
         .boolean()
         .optional()
-        .describe("true면 응답의 ignored_filters에 실릴 조건(bill_type 검색의 status·proposer, 추적 모드의 bill_name·committee·status·page 등)이 있을 때 조회하지 않고 INVALID_PARAMETER로 거절. 건수를 자동 집계할 때 사용 (기본: false, 경고만)"),
+        .describe("true면 선택된 모드가 반영하지 못하는 조건(ignored_filters에 실릴 것. 예: bill_type 검색의 status·proposer, 추적 모드의 bill_name·committee·status·page, 통계 모드의 bill_name, 상세 모드의 bill_name·keywords)이 있을 때 조회하지 않고 INVALID_PARAMETER로 거절. 건수를 자동 집계할 때 사용 (기본: false, 경고만)"),
       keywords: z
         .string()
         .optional()
@@ -493,16 +394,21 @@ export function registerAssemblyBillTool(
           bill_type: params.bill_type,
         });
 
+        // 모드가 반영하지 못하는 조건은 조회 전에 찾아, strict면 거절하고 아니면 응답에 알린다
+        const ignored = ignoredArgs(resolvedMode, params);
+        assertNothingIgnored(resolvedMode, params, ignored);
+        const flag = (result: { content: { type: "text"; text: string }[] }) =>
+          withIgnored(result, ignored, ignoredNotice(resolvedMode, params, ignored));
+
         switch (resolvedMode) {
           case "detail":
-            return handleDetail(api, {
+            return flag(await handleDetail(api, {
               bill_id: params.bill_id!,
               include_summary: params.include_summary,
-            });
+              age: params.age,
+            }));
 
-          case "track": {
-            const trackIgnored = ignoredInTrack(params);
-            assertNothingIgnored(params.strict, trackIgnored, "추적 모드(keywords)");
+          case "track":
             return handleTrack(
               api,
               {
@@ -511,18 +417,17 @@ export function registerAssemblyBillTool(
                 include_history: params.include_history,
                 page_size: params.page_size,
                 bill_type: params.bill_type,
-                ignored: trackIgnored,
+                ignored,
               },
               extra as ProgressSender,
               config.apiResponse.maxPageSize,
             );
-          }
 
           case "stats":
-            return handleStats(api, { age: params.age, detail: params.stats_detail });
+            return flag(await handleStats(api, { age: params.age, detail: params.stats_detail }));
 
           case "search":
-            return handleSearch(
+            return flag(await handleSearch(
               api,
               {
                 bill_name: params.bill_name ?? params.keyword,
@@ -533,11 +438,10 @@ export function registerAssemblyBillTool(
                 page: params.page,
                 page_size: params.page_size,
                 bill_type: params.bill_type,
-                strict: params.strict,
                 lang: params.lang,
               },
               config.apiResponse.maxPageSize,
-            );
+            ));
         }
       } catch (err: unknown) {
         return formatToolError(err);

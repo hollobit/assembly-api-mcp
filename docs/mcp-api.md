@@ -1,6 +1,6 @@
 # MCP 도구가 쓰는 국회 API 코드
 
-> 기준: v1.1.5 (2026-12-29)
+> 기준: v1.1.6 (2026-12-29)
 > API명과 필수 인자는 서버에 내장된 카탈로그(`src/api/catalog.generated.ts`)의 값입니다.
 > 도구의 인자와 동작은 [tool-mapping.md](tool-mapping.md)를 참조하세요.
 
@@ -60,11 +60,11 @@
 | `VCONFBILLCONFLIST` | 의안별 회의록 목록 | `BILL_ID` | keywords + include_history: 의안별 회의록 |
 | `BILLCNTMAIN` | 처리 의안통계(총괄) | `ERACO` | mode="stats": 총괄 |
 | `BILLCNTPRPSR` | 처리 의안통계(발의주체별 법률안) | `ERACO` | mode="stats": 발의주체별 |
-| `nzivskufaliivfhpb` | 역대 의안 통계 | - | mode="stats": 역대 통계 |
+| `nzivskufaliivfhpb` | 역대 의안 통계 | `ERACO`("20대 국회" 형식) | mode="stats": 요청한 대수의 역대 통계 행 (임기가 끝난 대수만) |
 | `BILLCNTCMIT` | 처리 의안통계(위원회별) | `ERACO` | stats_detail=true: 위원회별 |
 | `BILLCNTLAWDIV` | 처리 의안통계(의안종류별ㆍ위원회별) | `ERACO` | stats_detail=true: 의안종류별 |
 | `BILLCNTLAWCMIT` | 처리 의안통계(위원회별 법률안) | `ERACO` | stats_detail=true: 위원회별 법률안 |
-| `BILLCNTRSVT` | 계류의안 통계 | - | stats_detail=true: 계류의안 |
+| `BILLCNTRSVT` | 계류의안 통계 | - (대수를 받지 않음) | stats_detail=true: 위원회별 계류 표 (현재 대수를 조회할 때만) |
 
 `ALLBILLV2`는 내장 카탈로그에 없는 코드입니다. 도구는 `ERACO`(제22대), `BILL_NM`(의안명), `JRCMIT_NM`(소관위원회), `PPSR_KND`(위원장, 정부)로 거릅니다. 1.0에서 `bill_type="alternative"`가 쓰던 `nxtkyptyaolzcbfwl`은 의안명 조건이 전달되지 않아 1.1.0에서 바꿨습니다.
 
