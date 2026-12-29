@@ -18,7 +18,7 @@ const COMMON = `대한민국 국회 공식 데이터(열린국회정보 Open API
 - OK: 조회 성공. total은 조건에 맞는 전체 건수, returned는 이번에 받은 건수다. 더 필요하면 page를 올린다.
 - INCOMPLETE: 일부 조회가 실패했다. 받은 부분만 답하고, 빠진 부분은 없다고 하지 말고 다시 조회하거나 확인하지 못했다고 전한다.
 - NOT_FOUND: 조건에 맞는 자료가 없다. hint의 제안대로 조건을 바꿔 다시 조회한다.
-- TRUNCATED: 응답이 길어 이번 쪽의 일부만 실렸다. page만 올리면 건너뛰므로 next에 나온 page_size와 page로 이어 받는다.
+- TRUNCATED: 일부만 실렸다. 응답이 길어 줄인 경우에는 page만 올리면 건너뛰므로 next에 나온 page_size와 page로 이어 받는다. coverage가 있으면 조회 범위를 끊은 것이다: total(전체)과 returned(담은 건수)를 보고, 담기지 않은 것을 없다고 말하지 않는다.
 - LIMITED: 인증키 없는 체험 모드라 일부(호출당 5건)만 받았다. 없다고 단정하지 말고, 일부만 확인했다고 알린다.
 - 그 밖의 값(AUTH_ERROR, MISSING_PARAMETER, INVALID_PARAMETER, UNKNOWN_API, RATE_LIMITED, UPSTREAM_ERROR, REQUEST_TIMEOUT, NETWORK_ERROR): 조회하지 못했다. 자료가 없다는 뜻이 아니다. error와 hint를 사용자에게 전하고, 고칠 수 있으면 고쳐서 다시 호출한다.
 - truncated가 있으면 응답이 길어 일부를 잘랐다는 뜻이다. next의 안내를 따르거나 page_size를 줄인다.

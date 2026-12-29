@@ -125,9 +125,7 @@ describe("쪽 번호로 이어받을 수 없는 응답", () => {
     expect(String((result.truncated as { message: string }).message)).toContain("page_size를 줄여");
   });
 
-  it("query_assembly에 원시 쪽 인자(pIndex)를 직접 넣으면 위치를 계산하지 않는다", () => {
-    const args = { api_code: "T", params: { pIndex: 3, pSize: 100 } };
-    expect(hintsFor("query_assembly", args, { total: 400, items }, "lite").noPaging).toBe(true);
+  it("query_assembly는 쪽 위치 계산을 끄지 않는다 (원시 쪽 인자는 등록 단계에서 page로 합쳐진다)", () => {
     expect(hintsFor("query_assembly", { api_code: "T", page: 3 }, { total: 400, items }, "lite").noPaging).toBeUndefined();
   });
 });

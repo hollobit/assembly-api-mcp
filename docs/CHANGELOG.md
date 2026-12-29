@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.4] - 2026-12-29
+
+1.1.3 공개 배포본을 실데이터로 검토한 결과에서 나온 문제를 고쳤습니다. 잘못된 다음 쪽 안내와, 일부만 조회했는데 `OK`로 답하던 경우입니다. 도구 이름과 인자는 그대로입니다.
+
+### Fixed
+
+- **`query_assembly`의 `params`에 `pIndex`를 넣으면 다음 쪽 안내가 틀리던 문제**: `params={"pIndex":4,"pSize":5}`로 4쪽을 받았는데 `next`가 `page=2`를 가리켜, 따라가면 이미 받은 쪽으로 돌아갔습니다. `params`의 `pIndex`·`pSize`를 호출 전에 `page`·`page_size`와 한 쌍으로 합치고, 그 값으로 요청과 안내를 모두 계산합니다. 두 곳의 값이 다르면 `INVALID_PARAMETER`입니다.
+- `params`의 `pIndex`·`pSize`에 0·음수·소수를 넣으면 `NOT_FOUND`나 1쪽이 돌아오던 문제. 최상위 `page`와 똑같이 `INVALID_PARAMETER`로 거절합니다.
+- **0건인데 `OK`로 답하던 문제**: 추적 모드(`keywords`)와 `bill_type` 검색이 0건일 때, 입력을 되돌려 준 `keywords`·`ignored_filters`를 결과로 잘못 세었습니다. `NOT_FOUND`와 재검색 안내를 줍니다.
+- **공개 서버가 메모리 부족으로 재시작되던 문제**: HTTP 서버는 세션마다 도구 스키마를 새로 만들어 Full 프로필 한 세션이 힙을 약 3.4MB 썼습니다. 접속을 끊은 세션도 30분간 남아, 256MB 서버가 세션 20여 개에서 강제 종료됐습니다(2026-12-29 18:33 KST, Fly 기록 `oom_killed=true`). 재시작되는 몇 초에서 십여 초 동안 요청이 실패하거나 늦었습니다. 스키마를 세션 간에 함께 쓰도록 바꿔 세션당 약 0.26MB가 됐습니다. 힙을 96MB로 제한한 로컬 시험에서 예전에는 세션 10여 개에서 죽었고, 지금은 세션 20개와 조회 120건을 135MB 안에서 마칩니다.
+- **체험 모드 추적이 `page_size`보다 많이 담던 문제**: 인증키 없이 `page_size=2`를 줘도 5건이 왔습니다. 키워드별로 `page_size`건까지만 담고, 전체 건수는 `keyword_totals`에 그대로 둡니다.
+
+### Added
+
+- **조회 범위 `coverage`**: 일부만 조회하거나 담은 항목이 있으면 전체 건수(`total`)와 담은 건수(`returned`)를 알리고 `status`가 `TRUNCATED`가 됩니다. 담기지 않은 것을 "없음"으로 읽지 않게 하기 위해서입니다.
+  - 추적 모드의 처리 경과는 앞의 5건만 조회합니다. 6건 이상이면 `coverage.histories.not_loaded`에 조회하지 않은 의안번호가 실립니다.
+  - `bill_detail`의 제안자·회의·회의록을 `page_size`에서 끊었으면 `coverage.proposers`, `coverage["meetings.committee_meetings"]`, `coverage.minutes` 등으로 알립니다. 예전에는 13건 중 2건만 주고 `OK`였습니다.
+
+### Changed
+
+- `status: "TRUNCATED"`의 뜻이 넓어졌습니다. 응답이 길어 줄인 경우에 더해, 조회 범위를 끊은 경우(`coverage`)에도 씁니다. 1.1.3에서 `OK`였던 일부 응답이 `TRUNCATED`로 바뀝니다. `status === "OK"`만 성공으로 처리하던 자동화는 `TRUNCATED`도 자료가 있는 응답으로 다뤄야 합니다.
+- `query_assembly`가 `params` 안의 `pIndex`·`pSize`를 상위 API에 그대로 넘기지 않고 `page`·`page_size`로 옮겨 보냅니다. 결과는 같습니다.
+
+### 1.1.3에서 올릴 때
+
+추적 모드의 `histories[의안번호]`는 1.1.3부터 원시 행 배열이 아니라 처리 경과 객체입니다. 배열을 기대하던 코드는 이렇게 바꿉니다.
+
+```js
+// 1.1.2까지: histories["2212749"][0].JRCMIT_NM
+// 1.1.3부터: histories["2212749"]["소관위원회"]
+const history = payload.histories?.[billNo];
+const committee = Array.isArray(history) ? history[0]?.JRCMIT_NM : history?.["소관위원회"];
+```
+
+추적 응답의 `total`은 이번 응답에 담은 의안 수(중복 제거 후)이고, 키워드별 전체 건수는 `keyword_totals`입니다.
+
 ## [1.1.3] - 2026-12-29
 
 공개 서버를 다른 국회 MCP와 비교 실측한 검토에서 나온 문제를 고쳤습니다. 도구 이름과 Lite 6 / Full 11 구성은 그대로입니다.

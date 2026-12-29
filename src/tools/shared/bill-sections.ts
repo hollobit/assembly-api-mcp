@@ -19,6 +19,27 @@ export interface BillMeeting {
   readonly 결과: unknown;
 }
 
+/** 목록 한 묶음과, 상위 API가 알려 준 전체 건수 (받은 것이 일부인지 판단하는 데 쓴다) */
+export interface BillSection<T> {
+  readonly rows: readonly T[];
+  readonly total: number;
+}
+
+/** 조회 범위: 전체 건수와 실제로 담은 건수 */
+export interface Coverage {
+  readonly total: number;
+  readonly returned: number;
+}
+
+/** 일부만 담았을 때만 범위를 돌려준다. */
+export function coverageOf(name: string, total: number, returned: number): Readonly<Record<string, Coverage>> {
+  return total > returned ? { [name]: { total, returned } } : {};
+}
+
+function section<T>(rows: readonly T[], totalCount: number): BillSection<T> {
+  return { rows, total: Math.max(totalCount, rows.length) };
+}
+
 function present(value: unknown): value is string | number {
   return value !== undefined && value !== null && value !== "";
 }
@@ -53,13 +74,13 @@ export async function fetchCommitteeMeetings(
   api: ApiClient,
   billId: string,
   pSize: number,
-): Promise<readonly BillMeeting[]> {
+): Promise<BillSection<BillMeeting>> {
   const result = await api.fetchOpenAssembly(API_CODES.BILL_COMMITTEE_CONF, { BILL_ID: billId, pSize });
-  return ownRows(result.rows, "BILL_ID", billId).map((r) => ({
+  return section(ownRows(result.rows, "BILL_ID", billId).map((r) => ({
     회의명: r.JRCMIT_CONF_NM ?? null,
     회의일: r.JRCMIT_CONF_DT ?? null,
     결과: r.JRCMIT_CONF_RSLT ?? null,
-  }));
+  })), result.totalCount);
 }
 
 /** 법제사법위원회 체계·자구 심사 회의 */
@@ -67,13 +88,13 @@ export async function fetchLawCommitteeMeetings(
   api: ApiClient,
   billId: string,
   pSize: number,
-): Promise<readonly BillMeeting[]> {
+): Promise<BillSection<BillMeeting>> {
   const result = await api.fetchOpenAssembly(API_CODES.BILL_LAW_COMMITTEE_CONF, { BILL_ID: billId, pSize });
-  return ownRows(result.rows, "BILL_ID", billId).map((r) => ({
+  return section(ownRows(result.rows, "BILL_ID", billId).map((r) => ({
     회의명: r.LWCMIT_CONF_NM ?? null,
     회의일: r.LWCMIT_CONF_DT ?? null,
     결과: r.LWCMIT_CONF_RSLT ?? null,
-  }));
+  })), result.totalCount);
 }
 
 /** 이 의안을 다룬 회의록 목록 */
@@ -81,16 +102,16 @@ export async function fetchMinutes(
   api: ApiClient,
   billId: string,
   pSize: number,
-): Promise<readonly Record<string, unknown>[]> {
+): Promise<BillSection<Record<string, unknown>>> {
   const result = await api.fetchOpenAssembly(API_CODES.BILL_MINUTES, { BILL_ID: billId, pSize });
-  return ownRows(result.rows, "BILL_ID", billId).map((r) => ({
+  return section(ownRows(result.rows, "BILL_ID", billId).map((r) => ({
     회의종류: r.CONF_KND ?? null,
     회기: r.SESS ?? null,
     차수: r.DGR ?? null,
     회의일: formatCompactDate(r.CONF_DT),
     회의록ID: r.CONF_ID ?? null,
     회의록URL: r.DOWN_URL ?? null,
-  }));
+  })), result.totalCount);
 }
 
 /**

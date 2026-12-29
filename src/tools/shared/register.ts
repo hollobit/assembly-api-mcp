@@ -26,6 +26,8 @@ export interface ToolMeta {
   readonly usesAssemblyKey?: boolean;
   /** page 인자로 쪽을 넘기는 도구인지. 등록할 때 스키마에서 알아낸다. */
   readonly paged?: boolean;
+  /** 핸들러와 안내 계산이 같은 값을 보도록 인자를 한 번 정리한다. 잘못된 값이면 예외를 던진다. */
+  readonly prepare?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
 }
 
 interface TextResult {
@@ -87,6 +89,25 @@ export function finalize(
   );
 }
 
+/**
+ * 세션마다 McpServer를 새로 만들기 때문에 도구 스키마도 세션 수만큼 생긴다.
+ * zod 스키마는 인자 하나가 수십 KB라 Full 프로필 한 세션에 3MB를 넘겼고,
+ * 256MB 서버가 세션 수십 개에서 메모리 부족으로 죽었다. 스키마는 바뀌지 않는 값이므로
+ * 같은 도구·같은 설명이면 처음 만든 것을 모든 세션이 함께 쓴다.
+ */
+const schemaCache = new Map<string, ZodRawShape>();
+
+function sharedSchema<Shape extends ZodRawShape>(name: string, schema: Shape): Shape {
+  // 설명에 설정값(최대 쪽 크기 등)이 들어가므로 설명까지 같아야 같은 스키마로 본다
+  const signature = `${name}|${Object.entries(schema)
+    .map(([key, field]) => `${key}:${(field as { description?: string }).description ?? ""}`)
+    .join("|")}`;
+  const cached = schemaCache.get(signature);
+  if (cached) return cached as Shape;
+  schemaCache.set(signature, schema);
+  return schema;
+}
+
 /** 이 서버(세션)의 클라이언트에게 로그를 보내는 함수. REST처럼 클라이언트가 없으면 undefined. */
 function logSender(server: McpServer): RequestLogSender | undefined {
   if (typeof server.sendLoggingMessage !== "function") return undefined;
@@ -97,11 +118,12 @@ export function registerAssemblyTool<Shape extends ZodRawShape>(
   server: McpServer,
   config: AppConfig,
   givenMeta: ToolMeta,
-  schema: Shape,
+  givenSchema: Shape,
   // SDK가 추론한 인자 타입을 그대로 받기 위해 느슨하게 둔다
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handler: (args: any, extra: any) => Promise<TextResult>,
 ): void {
+  const schema = sharedSchema(givenMeta.name, givenSchema);
   server.registerTool(
     givenMeta.name,
     {
@@ -118,9 +140,11 @@ export function registerAssemblyTool<Shape extends ZodRawShape>(
     },
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (async (rawArgs: Record<string, unknown>, extra: unknown) => {
-      const args = normalizeArgs(rawArgs);
+      const normalized = normalizeArgs(rawArgs);
       const meta: ToolMeta = { ...givenMeta, paged: "page" in schema };
+      let args: Readonly<Record<string, unknown>> = normalized;
       try {
+        args = givenMeta.prepare ? givenMeta.prepare(normalized) : normalized;
         const noted = await runWithRequestNotes(() => handler(args, extra), logSender(server));
         return finalize(meta, config, args, noted.result, noted.truncated);
       } catch (err: unknown) {

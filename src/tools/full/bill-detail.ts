@@ -21,6 +21,8 @@ import {
   type ResolvedBill,
 } from "../shared/bill-lookup.js";
 import {
+  coverageOf,
+  type Coverage,
   fetchBillSummary,
   fetchCommitteeMeetings,
   fetchLawCommitteeMeetings,
@@ -117,7 +119,7 @@ async function buildResponse(
   const [proposers, meetings, minutes, vote, budget, summary] = await Promise.allSettled([
     selected.has("proposers") && billId ? fetchProposers(api, billId, pSize) : skip,
     selected.has("meetings") && billId ? fetchMeetings(api, billId, pSize) : skip,
-    selected.has("minutes") && billId ? fetchMinutes(api, billId, pSize) : skip,
+    selected.has("minutes") && billId ? loadMinutes(api, billId, pSize) : skip,
     selected.has("vote") && billId ? fetchVote(api, billId, age) : skip,
     selected.has("budget") && billId ? fetchBudget(api, billId) : skip,
     // 등록된 제안이유가 없으면 null (조회 실패와 구분된다)
@@ -126,12 +128,20 @@ async function buildResponse(
 
   const sections: readonly (readonly [string, PromiseSettledResult<unknown>])[] = [
     ["proposers", proposers],
-    ["meetings", meetings],
-    ["minutes", minutes],
+    ["meetings", unwrap(meetings)],
+    ["minutes", unwrap(minutes)],
     ["vote", vote],
     ["budget", budget],
     ["summary", summary],
   ];
+
+  const coverage = {
+    ...(proposers.status === "fulfilled" && proposers.value
+      ? coverageOf("proposers", proposers.value.total, proposers.value.items.length)
+      : {}),
+    ...loadedCoverage(meetings),
+    ...loadedCoverage(minutes),
+  };
 
   const settled: Record<string, unknown> = {};
   for (const [key, result] of sections) {
@@ -147,7 +157,23 @@ async function buildResponse(
     ...(selected.has("detail") ? { detail: detailCore(bill, wantsSummary) } : {}),
     ...(selected.has("lifecycle") ? { lifecycle: formatLifecycle(bill.row) } : {}),
     ...settled,
+    // 목록을 page_size에서 끊었으면 전체 건수와 담은 건수를 알린다 (다 본 것으로 읽히지 않게)
+    ...(Object.keys(coverage).length > 0 ? { coverage } : {}),
   };
+}
+
+/** 목록 값과, 일부만 담았을 때의 범위 */
+interface Loaded {
+  readonly value: unknown;
+  readonly coverage: Readonly<Record<string, Coverage>>;
+}
+
+function unwrap(result: PromiseSettledResult<Loaded | undefined>): PromiseSettledResult<unknown> {
+  return result.status === "fulfilled" ? { status: "fulfilled", value: result.value?.value } : result;
+}
+
+function loadedCoverage(result: PromiseSettledResult<Loaded | undefined>): Readonly<Record<string, Coverage>> {
+  return result.status === "fulfilled" && result.value ? result.value.coverage : {};
 }
 
 /** 제안이유를 함께 주는 응답에는 "따로 조회하라"는 안내를 빼고, 아니면 이 도구의 호출법으로 안내한다. */
@@ -165,16 +191,23 @@ async function loadSummary(api: ApiClient, billNo: string): Promise<{ text: stri
 
 // -- fetchers ----------------------------------------------------------------
 
-async function fetchMeetings(
-  api: ApiClient,
-  billId: string,
-  pSize: number,
-): Promise<Record<string, unknown>> {
+async function fetchMeetings(api: ApiClient, billId: string, pSize: number): Promise<Loaded> {
   const [committee, law] = await Promise.all([
     fetchCommitteeMeetings(api, billId, pSize),
     fetchLawCommitteeMeetings(api, billId, pSize),
   ]);
-  return { committee_meetings: committee, law_committee_meetings: law };
+  return {
+    value: { committee_meetings: committee.rows, law_committee_meetings: law.rows },
+    coverage: {
+      ...coverageOf("meetings.committee_meetings", committee.total, committee.rows.length),
+      ...coverageOf("meetings.law_committee_meetings", law.total, law.rows.length),
+    },
+  };
+}
+
+async function loadMinutes(api: ApiClient, billId: string, pSize: number): Promise<Loaded> {
+  const minutes = await fetchMinutes(api, billId, pSize);
+  return { value: minutes.rows, coverage: coverageOf("minutes", minutes.total, minutes.rows.length) };
 }
 
 async function fetchVote(
