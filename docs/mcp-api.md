@@ -1,6 +1,6 @@
 # MCP 도구가 쓰는 국회 API 코드
 
-> 기준: v1.1.10 (2026-12-30)
+> 기준: v1.1.11 (2026-12-30)
 > API명과 필수 인자는 서버에 내장된 카탈로그(`src/api/catalog.generated.ts`)의 값입니다.
 > 도구의 인자와 동작은 [tool-mapping.md](tool-mapping.md)를 참조하세요.
 

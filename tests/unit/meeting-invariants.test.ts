@@ -75,7 +75,7 @@ describe("성질 1 — 기간을 쪼갠 합집합 = 한 번에 조회한 결과"
   it("전용 목록에 한 건이 있어도 다른 날의 회의가 빠지지 않는다 (1.1.9: 24건 중 1건만 반환)", async () => {
     const whole = await subcommittees([LISTED], { date_from: "2025-11-18", date_to: "2025-11-20" });
     expect(ids(whole)).toContain("N053754");
-    expect(whole.sources).toEqual({ dedicated: 1, general: 6, overlap: 1 });
+    expect(whole.sources).toEqual({ dedicated_rows: 1, dedicated: 1, general: 6, overlap: 1 });
   });
 
   it("위원회로 좁힌 결과는 넓힌 결과의 부분집합이다 (1.1.9: 좁히면 나오고 넓히면 사라짐)", async () => {
@@ -147,11 +147,13 @@ describe("성질 2 — 결과는 요청한 날짜를 벗어나지 않는다", ()
       .rejects.toMatchObject({ kind: "INVALID_PARAM" });
   });
 
-  it("회의록 목록은 date_to만 줘도 그 날짜를 넘는 회의를 싣지 않는다", async () => {
-    const all = createFakeApi({ VCONFPHCONFLIST: [{ CONF_ID: "a", CONF_DT: "2024-06-01" }, { CONF_ID: "b", CONF_DT: "2024-06-10" }] });
-    const result = await handleMeeting(all.api, { meeting_type: "공청회", date_to: "2024-06-05" }, LIMITS);
-    expect(ids(result)).toEqual(["a"]);
-  });
+  it.each(["소위원회", "국정감사", "인사청문회", "공청회", "예결위", "특별위", "국정조사", "시정연설"])(
+    "%s: date_to만 주면 본회의·위원회와 같은 말로 거절한다 (1.1.10: 종류에 따라 받아서 조회 범위가 달라졌다)", async (meeting_type) => {
+      const fake = createFakeApi();
+      await expect(handleMeeting(fake.api, { meeting_type, date_to: "2025-11-20" }, LIMITS))
+        .rejects.toMatchObject({ kind: "INVALID_PARAM", message: expect.stringContaining("date_from을 함께") });
+      expect(fake.calls).toEqual([]);
+    });
 
   it("어느 범위를 주든 결과의 회의일은 그 안에 있다", async () => {
     const rows = Array.from({ length: 400 }, (_, i) => {
@@ -257,7 +259,6 @@ describe("과거 회의록 목록의 대수", () => {
     [undefined, { from: "2023-11-08", to: "2023-11-08" }, [21]],
     [undefined, { from: "2024-01-01", to: "2024-12-31" }, [21, 22]],
     [undefined, { from: "2019-01-01", to: "2025-01-01" }, [20, 21, 22]],
-    [undefined, { from: "0000-00-00", to: "2024-05-17" }, [21]],
     [undefined, { from: "2030-01-01", to: "2030-12-31" }, [22]],
   ])("age=%j, 기간=%j → %j", (age, range, ages) => {
     expect(recordAges(age, range)).toEqual(ages);
