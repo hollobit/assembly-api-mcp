@@ -100,11 +100,26 @@ export function createApiClient(config: AppConfig) {
     apiCode: string,
     params: Record<string, string | number> = {},
   ): Promise<ApiResult> {
-    const result = await fetchCached(apiCode, params);
-    // 체험 모드는 pSize를 무시하고 5건만 준다. 요청한 것보다 적게 받았으면 기록해 둔다.
-    const wanted = Number(params.pSize ?? config.apiResponse.defaultPageSize);
-    if (keyless && result.totalCount > result.rows.length && wanted > result.rows.length) noteTruncated();
-    return result;
+    return keyless ? fetchSample(apiCode, params) : fetchCached(apiCode, params);
+  }
+
+  /**
+   * 체험 모드 조회. 상위 API는 인증키가 없으면 쪽 인자(pIndex, pSize)를 무시하고 늘 같은 앞 5건을 준다.
+   * 그대로 두면 2쪽·3쪽을 요청해도 1쪽과 같은 행이 돌아와 수집기가 같은 의안을 되풀이해 모은다.
+   * 그래서 1쪽을 받아 그 안에서 요청한 범위만 잘라 주고, 범위를 벗어난 쪽은 빈 결과로 답한다.
+   */
+  async function fetchSample(
+    apiCode: string,
+    params: Record<string, string | number>,
+  ): Promise<ApiResult> {
+    const size = Math.max(1, Number(params.pSize ?? config.apiResponse.defaultPageSize) || 1);
+    const page = Math.max(1, Number(params.pIndex ?? 1) || 1);
+    const result = await fetchCached(apiCode, { ...params, pIndex: 1 });
+    const start = (page - 1) * size;
+    const rows = result.rows.slice(start, start + size);
+    // 요청한 범위가 받은 표본을 넘어가는데 전체는 더 있다: 일부만 본 것이다
+    if (result.totalCount > result.rows.length && start + size > result.rows.length) noteTruncated();
+    return { ...result, rows };
   }
 
   async function fetchCached(

@@ -12,6 +12,7 @@
 
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
+import { invalidParameter } from "../../api/errors.js";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -28,8 +29,25 @@ export interface ResolvedBill {
   readonly billId: string;
   readonly billNo: string;
   readonly age: number;
+  /** age를 행의 대수 표기나 의안번호에서 읽었는지. false면 현재 대수로 가정한 값이다. */
+  readonly ageKnown: boolean;
   /** 열린국회정보에서 이 기록을 받아 온 시각 */
   readonly fetchedAt?: string;
+}
+
+/**
+ * 호출자가 준 대수가 의안의 실제 대수와 다르면 거절한다.
+ * 표결 API는 대수가 틀리면 빈 결과를 줘서, 그대로 두면 "표결 없음"처럼 보인다.
+ */
+export function assertBillAge(
+  bill: Pick<ResolvedBill, "age" | "ageKnown" | "billNo">,
+  given: number | undefined,
+): void {
+  // 대수를 가정한 경우에는 호출자가 준 값을 틀렸다고 할 근거가 없다
+  if (!bill.ageKnown || given === undefined || given === bill.age) return;
+  throw invalidParameter(
+    `age 값이 올바르지 않습니다: 의안 ${bill.billNo || "(번호 미상)"}은 제${String(bill.age)}대 의안인데 age=${String(given)}을 주었습니다. age를 빼면 의안의 대수로 조회합니다.`,
+  );
 }
 
 /** 입력이 의안번호(숫자 6~8자리)인지 판별한다. */
@@ -67,7 +85,15 @@ export async function resolveBill(
   if ((isBillNo(key) ? billNo : billId) !== key) {
     throw new Error("요청한 의안과 다른 의안의 자료가 돌아와 사용하지 않았습니다.");
   }
-  return { row, billId, billNo, age: ageFromBillNo(billNo), fetchedAt: result.fetchedAt };
+  const known = knownAge(row, billNo);
+  return { row, billId, billNo, age: known ?? CURRENT_AGE, ageKnown: known !== undefined, fetchedAt: result.fetchedAt };
+}
+
+/** 행의 대수 표기(ERACO "제22대", AGE "22")를 먼저 보고, 없으면 의안번호 앞자리에서 읽는다. */
+function knownAge(row: Row, billNo: string): number | undefined {
+  const written = /\d+/.exec(String(row.ERACO ?? row.AGE ?? ""))?.[0];
+  if (written) return Number(written);
+  return /^\d{6,7}$/.test(billNo) ? ageFromBillNo(billNo) : undefined;
 }
 
 function orNull(value: unknown): unknown {

@@ -99,7 +99,14 @@ describe("runSetup --yes", () => {
     await run(["--client", "codex"]);
     const toml = await readFile(join(home, ".codex/config.toml"), "utf-8");
     expect(toml).toContain("[mcp_servers.assembly-api]");
-    expect(toml).toContain("assembly-api-mcp");
+    // 복제한 저장소에서는 실행 파일의 절대 경로가, 패키지로 설치했으면 패키지 이름이 등록된다.
+    // 복제 폴더 이름이 무엇이든 통과하도록 실제로 등록될 값과 직접 비교한다.
+    const local = buildServerEntry({ key: "", profile: "lite", local: true });
+    const packaged = buildServerEntry({ key: "", profile: "lite", local: false });
+    const registered = [local, packaged].some(
+      (entry) => toml.includes(`"${entry.command}"`) && toml.includes(entry.args.at(-1) ?? ""),
+    );
+    expect(registered).toBe(true);
   });
 
   it("유효하지 않은 키는 아무것도 쓰지 않고 실패한다", async () => {

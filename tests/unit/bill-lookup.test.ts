@@ -40,8 +40,15 @@ describe("resolveBill", () => {
   it("의안번호는 ALLBILL에 BILL_NO로 조회한다", async () => {
     const row = { BILL_ID: "PRC_1", BILL_NO: "2103072" };
     const fake = createFakeApi({ ALLBILL: [row] });
-    expect(await resolveBill(fake.api, " 2103072 ")).toEqual({ row, billId: "PRC_1", billNo: "2103072", age: 21 });
+    expect(await resolveBill(fake.api, " 2103072 ")).toEqual({ row, billId: "PRC_1", billNo: "2103072", age: 21, ageKnown: true });
     expect(fake.calls).toEqual([{ code: "ALLBILL", params: { BILL_NO: "2103072", pSize: 1 } }]);
+  });
+
+  it("대수는 행의 표기(ERACO)를 먼저 읽고, 알 수 없으면 현재 대수로 가정했다고 표시한다", async () => {
+    const written = createFakeApi({ BILLINFODETAIL: [{ ERACO: "제20대", BILL_NO: "2203072" }] });
+    expect(await resolveBill(written.api, "PRC_1")).toMatchObject({ age: 20, ageKnown: true });
+    const unknown = createFakeApi({ BILLINFODETAIL: [{ BILL_NM: "법률안" }] });
+    expect(await resolveBill(unknown.api, "PRC_1")).toMatchObject({ ageKnown: false });
   });
 
   it("의안ID는 BILLINFODETAIL에 BILL_ID로 조회한다", async () => {

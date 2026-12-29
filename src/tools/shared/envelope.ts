@@ -107,6 +107,9 @@ function hasFailedSection(payload: Payload): boolean {
 const LIMITED_EMPTY_HINT =
   "체험 모드에서는 자료의 일부(5건)만 받아 조건에 맞는 것을 찾지 못했을 수 있습니다. 없다고 단정하지 말고 인증키를 설정해 다시 조회하세요.";
 
+const LIMITED_PAGE_HINT =
+  "체험 모드에서는 조건마다 앞의 5건까지만 받을 수 있어 이 쪽은 비어 있습니다. 자료가 끝났다는 뜻이 아닙니다. 쪽을 더 넘기지 말고 인증키를 설정해 다시 조회하세요.";
+
 /** hints.ts의 다음 페이지 안내 접두어 */
 export const NEXT_PAGE_PREFIX = "다음 페이지";
 
@@ -285,7 +288,16 @@ export function wrapSuccess(payload: Payload, context: EnvelopeContext): Payload
 
   const notice = joinNotices(ownNotice, context.keyless ? KEYLESS_NOTICE : undefined);
   const emptyHint = failed ? INCOMPLETE_HINT : partial ? LIMITED_EMPTY_HINT : context.hints?.notFound;
-  const hint = empty ? joinNotices(ownHint, emptyHint) : joinNotices(ownHint, failed ? INCOMPLETE_HINT : undefined, covered ? COVERAGE_HINT : undefined);
+  // 체험 모드에서 표본(앞 5건) 밖의 쪽을 요청했다: 전체는 있는데 이 쪽에 담을 것이 없다
+  const beyondSample = context.keyless && context.truncated === true && !empty && returned === 0 && total !== undefined && total > 0;
+  const hint = empty
+    ? joinNotices(ownHint, emptyHint)
+    : joinNotices(
+        ownHint,
+        failed ? INCOMPLETE_HINT : undefined,
+        covered ? COVERAGE_HINT : undefined,
+        beyondSample ? LIMITED_PAGE_HINT : undefined,
+      );
   // 체험 모드는 페이지를 넘길 수 없으므로 다음 페이지 안내를 뺀다
   const nextAll = empty ? undefined : context.hints?.next;
   const next = context.keyless ? nextAll?.filter((line) => !line.startsWith(NEXT_PAGE_PREFIX)) : nextAll;
