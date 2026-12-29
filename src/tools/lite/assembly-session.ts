@@ -47,9 +47,9 @@ export function registerAssemblySessionTool(server: McpServer, config: AppConfig
       date_from: z.string().optional()
         .describe("시작 날짜 (YYYY-MM-DD, YYYY-MM 또는 YYYY). schedule: 생략 시 오늘부터 2주, meeting: 회의일 접두 일치(생략 시 올해)"),
       date_to: z.string().optional()
-        .describe("종료 날짜 (YYYY-MM-DD). schedule: 범위 검색(최대 6개월). meeting(본회의·위원회): date_from과 함께 일 단위 범위"),
+        .describe("종료 날짜 (YYYY-MM-DD, YYYY-MM 또는 YYYY). schedule: 범위 검색(최대 6개월). meeting: date_from과 함께 범위 조회(본회의·위원회·소위원회는 date_to만 주면 거절). 4개 연도를 넘는 범위는 앞부분만 조회하고 next_args로 이어 받는다"),
       meeting_type: z.enum(["본회의", "위원회", "소위원회", "국정감사", "인사청문회", "공청회", "예결위", "특별위", "국정조사", "시정연설", "인사청문", "토론회"]).optional()
-        .describe("회의 종류 (meeting 모드, 기본: 위원회). 인사청문=인사청문 요청안 처리현황, 토론회=세미나 일정"),
+        .describe("회의 종류 (meeting 모드, 기본: 위원회). 소위원회는 date_from을 주면 전용 목록과 위원회 회의 목록을 합쳐 찾는다(전용 목록은 일부만 싣는다). 인사청문=인사청문 요청안 처리현황, 토론회=세미나 일정"),
       conf_id: z.string().optional().describe("회의록 ID (meeting 모드: 안건·의안 목록 포함 상세 조회). 의안·안건은 한 쪽에 100건씩이며 더 있으면 coverage와 다음 page를 안내"),
       include_explanations: z.boolean().optional().describe("제안설명서 목록 포함 여부 (meeting 모드, 기본: false)"),
       keyword: z.string().optional()
@@ -59,7 +59,7 @@ export function registerAssemblySessionTool(server: McpServer, config: AppConfig
       vote_type: z.enum(["법률안", "예산안", "결산", "기타"]).optional()
         .describe("본회의 처리안건 유형 (vote 모드)"),
       lang: z.enum(["en"]).optional().describe("언어: en이면 영문 API 사용 (schedule 모드만 지원)"),
-      age: z.number().optional().describe(`대수 (기본: ${CURRENT_AGE} = 제${CURRENT_AGE}대 국회)`),
+      age: z.number().optional().describe(`대수 (기본: ${CURRENT_AGE} = 제${CURRENT_AGE}대 국회). meeting 모드에서 날짜를 주고 대수를 빼면 그 날짜가 속한 대수를 조회하고 결과의 age/ages로 알린다`),
       page: pageParam("페이지 번호 (기본: 1)"),
       page_size: pageSizeParam("페이지 크기 (기본: 20, 최대: 100)"),
     },

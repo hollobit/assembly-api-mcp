@@ -101,12 +101,21 @@ function detectLawmakingCategory(params: OrgParams): LawmakingCategory {
 
 const COMMITTEE_LIST_FETCH_SIZE = 1000;
 
+/**
+ * 위원회명. 한국어 목록(COMMITTEE_NAME)과 영문 목록(ENCMITINFO: CMIT_NM)은 항목 이름이 다르다.
+ * 한쪽 이름만 읽으면 영문 조회는 전 행이 빈 이름이 되고 이름 검색은 늘 0건이 된다.
+ */
+function committeeName(row: Readonly<Record<string, unknown>>): string {
+  return String(row.COMMITTEE_NAME ?? row.CMIT_NM ?? "");
+}
+
 async function handleCommittee(
   params: OrgParams,
   api: ReturnType<typeof createApiClient>,
   maxPageSize: number,
 ) {
-  const committeeApiCode = params.lang === "en" ? "ENCMITINFO" : API_CODES.COMMITTEE_INFO;
+  const english = params.lang === "en";
+  const committeeApiCode = english ? "ENCMITINFO" : API_CODES.COMMITTEE_INFO;
   // 이름으로 거르거나 쪽을 지정하지 않았으면 목록 전체가 필요하다 (한 쪽만 보고 "없음"·"전부"라 답하지 않는다)
   const paged = !params.committee_name && (params.page !== undefined || params.page_size !== undefined);
   const result = paged
@@ -115,20 +124,18 @@ async function handleCommittee(
         ...(params.page_size ? { pSize: Math.min(params.page_size, maxPageSize) } : {}),
       })
     : await fetchWhole(api, committeeApiCode, { pSize: COMMITTEE_LIST_FETCH_SIZE });
-  let rows = result.rows;
 
-  if (params.committee_name) {
-    const kw = params.committee_name.toLowerCase();
-    rows = rows.filter((row) =>
-      String(row.COMMITTEE_NAME ?? "").toLowerCase().includes(kw),
-    );
-  }
+  const rows = params.committee_name
+    ? result.rows.filter((row) => committeeName(row).toLowerCase().includes(params.committee_name!.toLowerCase()))
+    : result.rows;
 
   let membersMap: ReadonlyMap<string, readonly Record<string, unknown>[]> = new Map();
   // 위원 명단은 위원회를 지정했을 때만 붙인다
-  if (params.include_members && !params.committee_name) noteIgnored("include_members");
+  // (위원 명단 API는 한국어 위원회명으로만 묶을 수 있어 영문 조회에는 붙이지 못한다)
+  const wantsMembers = Boolean(params.include_members && params.committee_name && !english);
+  if (params.include_members && !wantsMembers) noteIgnored("include_members");
 
-  if (params.include_members && params.committee_name && rows.length > 0) {
+  if (wantsMembers && rows.length > 0) {
     const membersResult = await fetchWhole(
       api,
       API_CODES.COMMITTEE_MEMBERS,
@@ -147,25 +154,20 @@ async function handleCommittee(
   }
 
   const formatted = rows.map((row) => {
-    const cmtName = String(row.COMMITTEE_NAME ?? "");
+    const cmtName = committeeName(row);
     const members = membersMap.get(cmtName) ?? [];
-    const chairName = String(row.HG_NM ?? "");
+    const chairName = String(row.HG_NM ?? row.CRMN_NM ?? "");
     const chairMember = members.find((m) => m["이름"] === chairName);
-    const chairDisplay = chairMember
-      ? `${chairName} (${chairMember["정당"] ?? ""})`
-      : chairName;
     const base: Record<string, unknown> = {
       위원회명: cmtName,
-      위원회구분: row.CMT_DIV_NM,
-      위원장: chairDisplay,
-      간사: row.HG_NM_LIST,
-      현원: row.CURR_CNT,
-      정원: row.LIMIT_CNT,
+      위원회구분: row.CMT_DIV_NM ?? row.CMIT_DIV_CD,
+      위원장: chairMember ? `${chairName} (${String(chairMember["정당"] ?? "")})` : chairName,
+      ...(english ? {} : { 간사: row.HG_NM_LIST }),
+      현원: row.CURR_CNT ?? row.CMTM_CNT,
+      정원: row.LIMIT_CNT ?? row.CMTM_PSNUM,
+      ...(row.LINK_URL ? { 링크: row.LINK_URL } : {}),
     };
-    if (members.length > 0) {
-      return { ...base, 위원목록: members };
-    }
-    return base;
+    return members.length > 0 ? { ...base, 위원목록: members } : base;
   });
 
   return { total: paged ? result.totalCount : formatted.length, items: formatted };
@@ -248,10 +250,12 @@ async function handlePress(
   const items = result.rows.map((row) => {
     const body = String(row.CONTENT ?? row.ARTICLE_TEXT ?? "").replace(/\s+/g, " ").trim();
     return {
-      제목: row.TITLE ?? row.SUBJECT ?? row.ARTICLE_TITLE ?? null,
-      등록일: row.REG_DATE ?? row.WRITE_DATE ?? null,
+      // 국문(ninnagrlaelvtzfnt): TITLE·WRITE_DATE·CONTENT_URL, 영문(ENPRESS): ARTC_TTL·WRT_DT·LINK_URL
+      제목: row.TITLE ?? row.ARTC_TTL ?? row.SUBJECT ?? row.ARTICLE_TITLE ?? null,
+      등록일: row.WRITE_DATE ?? row.WRT_DT ?? row.REG_DATE ?? null,
+      ...(row.BBS_TITLE ? { 게시판: row.BBS_TITLE } : {}),
       ...(body ? { 내용미리보기: body.length > PRESS_PREVIEW_CHARS ? `${body.slice(0, PRESS_PREVIEW_CHARS)}…` : body } : {}),
-      링크: row.LINK_URL ?? row.URL ?? null,
+      링크: row.LINK_URL ?? row.CONTENT_URL ?? row.URL ?? null,
     };
   });
 
@@ -480,7 +484,7 @@ export function registerAssemblyOrgTool(
       category: z.enum(["legislation", "admin", "interpretation", "opinion"]).optional()
         .describe("lawmaking 세부 유형. legislation(입법현황/계획/예고), admin(행정예고), interpretation(법령해석례), opinion(의견제시사례)"),
       committee_name: z.string().optional()
-        .describe("위원회명 (부분 일치). 지정 시 type=committee 자동 설정"),
+        .describe("위원회명 (부분 일치). 지정 시 type=committee 자동 설정. lang=en이면 영문 위원회명으로 검색 (예: Education)"),
       include_members: z.boolean().optional()
         .describe("위원회 위원 명단 포함 여부 (committee_name 지정 시)"),
       petition_id: z.string().optional()

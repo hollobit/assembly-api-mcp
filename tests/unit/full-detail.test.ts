@@ -93,9 +93,12 @@ describe("빠뜨림 없는 응답", () => {
     expect(payload.ignored_filters).toEqual(["proposer", "status"]);
   });
 
-  it("assembly_session 회의록: 6개월을 넘는 범위는 조회한 해를 알린다", async () => {
+  it("assembly_session 회의록: 한 번에 볼 수 있는 햇수를 넘으면 본 범위와 이어 받을 인자를 준다", async () => {
     stubUpstream();
-    const { payload } = await runner.run("assembly_session", { type: "meeting", date_from: "2024-06-01", date_to: "2026-12-31" });
-    expect(String(payload.notice)).toContain("2024년 회의만");
+    const { payload } = await runner.run("assembly_session", { type: "meeting", date_from: "2020-06-01", date_to: "2026-12-31" });
+    expect(payload.status).toBe("TRUNCATED");
+    expect(payload.period).toBe("2020-06-01~2023-12-31");
+    expect(payload.requested_period).toBe("2020-06-01~2026-12-31");
+    expect(payload.next_args).toMatchObject({ type: "meeting", date_from: "2024-01-01", date_to: "2026-12-31" });
   });
 });

@@ -135,6 +135,7 @@ describe("handleMeeting — 회의록 목록", () => {
     expect(fake.paramsOf(AUDIT)).toEqual([{ ERACO: "제22대", pIndex: 3, pSize: 10 }]);
     expect(fake.paramsOf("AUDITREPORTRESULT")).toEqual([{ pSize: 5 }]);
     expect(result).toEqual({
+      age: 22,
       total: 512,
       items: [{ 회의록ID: "1", 회의종류: "국정감사", 위원회: "법사위", 회기: "430", 차수: "1",
         회의일: "2026-10-10", 회의록URL: "https://x.kr/1" }],

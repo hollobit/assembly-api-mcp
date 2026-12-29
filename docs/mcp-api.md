@@ -1,6 +1,6 @@
 # MCP 도구가 쓰는 국회 API 코드
 
-> 기준: v1.1.9 (2026-12-30)
+> 기준: v1.1.10 (2026-12-30)
 > API명과 필수 인자는 서버에 내장된 카탈로그(`src/api/catalog.generated.ts`)의 값입니다.
 > 도구의 인자와 동작은 [tool-mapping.md](tool-mapping.md)를 참조하세요.
 
@@ -85,7 +85,7 @@
 |---|---|---|---|
 | `nzbyfwhwaoanttzje` | 본회의 회의록 | `DAE_NUM`, `CONF_DATE` | 본회의 |
 | `ncwgseseafwbuheph` | 위원회 회의록 | `DAE_NUM`, `CONF_DATE` | 위원회 (기본) |
-| `VCONFSUBCCONFLIST` | 소위원회 회의록 | - | 소위원회 |
+| `VCONFSUBCCONFLIST` | 소위원회 회의록 (일부 회의만 실림. 날짜를 주면 위원회 회의 목록과 합쳐 조회) | - | 소위원회 |
 | `VCONFAPIGCONFLIST` | 국정감사 회의록 | `ERACO` | 국정감사 |
 | `AUDITREPORTRESULT` | 국정감사 결과보고서 | - | 국정감사: 결과보고서 |
 | `VCONFCFRMCONFLIST` | 인사청문회 회의록 | `ERACO` | 인사청문회 (회의록) |
