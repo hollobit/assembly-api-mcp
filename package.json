@@ -1,6 +1,6 @@
 {
   "name": "assembly-api-mcp",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "mcpName": "io.github.hollobit/assembly-api-mcp",
   "description": "대한민국 국회 Open API MCP 서버 — 국회의원, 의안, 일정, 회의록 등 국회 데이터 접근",
   "type": "module",
