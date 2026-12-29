@@ -14,11 +14,14 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { type AppConfig, hasAssemblyKey, overrideConfigFromParams } from "./config.js";
+import { type AppConfig, hasAssemblyKey, httpConfig, overrideConfigFromParams } from "./config.js";
+import { BodyError, readJsonBody } from "./http/body.js";
+import { clientIp } from "./http/client-ip.js";
+import { createIpRateLimiter, type IpRateLimiter } from "./http/rate-limit.js";
+import { createSessionStore, type SessionStore } from "./http/sessions.js";
 import { handleRestRequest } from "./openapi/router.js";
 import { getLandingPageHtml } from "./pages/landing.js";
 import { createApiClient } from "./api/client.js";
-import { mcpLogger } from "./api/mcp-logger.js";
 import { registerResources } from "./resources/static-data.js";
 import { registerPrompts } from "./prompts/templates.js";
 import { VERSION } from "./version.js";
@@ -33,14 +36,11 @@ import { buildInstructions } from "./instructions.js";
 function buildMcpServer(config: AppConfig): McpServer {
   const server = new McpServer(
     { name: "assembly-api-mcp", version: VERSION },
-    { instructions: buildInstructions(config.profile) },
+    { instructions: buildInstructions(config.profile, { sharedKey: config.usingSharedKey === true }) },
   );
 
   // 도구 등록 — Lite 6개, Full이면 5개 추가
   registerAllTools(server, config);
-
-  // MCP Logging 연결 — 도구/모니터 로그가 클라이언트에 전달됨
-  mcpLogger.attach((params) => server.sendLoggingMessage(params));
 
   // 리소스 등록
   registerResources(server, config);
@@ -68,98 +68,118 @@ async function startStdioTransport(config: AppConfig): Promise<McpServer> {
 
 const MCP_ENDPOINT = "/mcp";
 
-/** Session entry — transport + last-used timestamp for cleanup */
-interface SessionEntry {
-  transport: StreamableHTTPServerTransport;
-  server: McpServer;
-  lastUsed: number;
-}
-
 /** Session TTL: 30 minutes */
 const SESSION_TTL_MS = 30 * 60 * 1000;
 
 /** Session cleanup interval: 5 minutes */
 const SESSION_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 
-/** Maximum concurrent sessions (memory protection) */
-const MAX_SESSIONS = 200;
+type Sessions = SessionStore<StreamableHTTPServerTransport>;
 
-async function startHttpTransport(config: AppConfig): Promise<McpServer> {
-  const sessions = new Map<string, SessionEntry>();
+function log(message: string): void {
+  process.stderr.write(`[assembly-api-mcp] ${message}\n`);
+}
 
-  // Periodic cleanup of stale sessions
-  const cleanupTimer = setInterval(() => {
-    const now = Date.now();
-    for (const [id, entry] of sessions) {
-      if (now - entry.lastUsed > SESSION_TTL_MS) {
-        process.stderr.write(
-          `[assembly-api-mcp] 세션 만료, 정리합니다: ${id}\n`,
-        );
-        void entry.transport.close();
-        sessions.delete(id);
+function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  res.writeHead(status, { "Content-Type": "application/json", ...headers });
+  res.end(JSON.stringify(body));
+}
+
+function serveRest(req: IncomingMessage, res: ServerResponse, config: AppConfig): void {
+  void handleRestRequest(req, res, config)
+    .then((handled) => {
+      if (!handled) sendJson(res, 404, { error: "Not found" });
+    })
+    .catch((err: unknown) => {
+      if (!res.headersSent) {
+        sendJson(res, 500, { success: false, error: err instanceof Error ? err.message : String(err) });
       }
-    }
+    });
+}
+
+/** 요청 한 건을 경로에 따라 나눈다. */
+function route(
+  req: IncomingMessage,
+  res: ServerResponse,
+  config: AppConfig,
+  sessions: Sessions,
+  limiter: IpRateLimiter,
+): void {
+  const url = req.url ?? "/";
+
+  if (url === "/" && req.method === "GET") {
+    const baseUrl = `${String(req.headers["x-forwarded-proto"] ?? "http")}://${req.headers.host ?? "localhost:" + String(config.server.port)}`;
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(getLandingPageHtml(baseUrl));
+    return;
+  }
+  if (url === "/health" && req.method === "GET") {
+    sendJson(res, 200, { status: "ok", version: VERSION, sessions: sessions.size() });
+    return;
+  }
+
+  const isRest = url.startsWith("/api/") || url.startsWith("/openapi.json");
+  const isMcp = url === MCP_ENDPOINT || url.startsWith(MCP_ENDPOINT + "?");
+  if (!isRest && !isMcp) {
+    sendJson(res, 404, { error: "Not found" });
+    return;
+  }
+
+  // 자료를 조회하는 경로에만 주소별 요청 수 제한을 건다
+  const ip = clientIp(req, httpConfig(config).trustProxy);
+  const decision = limiter.check(ip);
+  if (!decision.allowed) {
+    tooManyRequests(res, decision.retryAfterSeconds);
+    return;
+  }
+
+  if (isRest) serveRest(req, res, config);
+  else void handleMcpRequest(req, res, config, sessions, limiter, ip);
+}
+
+export interface HttpApp {
+  /** node:http 서버에 그대로 넘기는 요청 처리기 */
+  readonly handle: (req: IncomingMessage, res: ServerResponse) => void;
+  readonly sessionCount: () => number;
+  /** 정리 타이머를 멈추고 모든 세션을 닫는다 */
+  readonly close: () => Promise<void>;
+}
+
+/** 요청 처리기와 그 상태(세션, 주소별 요청 수)를 만든다. 포트는 열지 않는다. */
+export function createHttpApp(config: AppConfig): HttpApp {
+  const limits = httpConfig(config);
+  const sessions: Sessions = createSessionStore({
+    maxSessions: limits.maxSessions,
+    maxSessionsPerIp: limits.maxSessionsPerIp,
+    ttlMs: SESSION_TTL_MS,
+  });
+  const limiter = createIpRateLimiter(limits.requestsPerMinute);
+
+  const cleanupTimer = setInterval(() => {
+    const expired = sessions.sweep();
+    if (expired.length > 0) log(`만료된 세션 ${String(expired.length)}개를 정리했습니다.`);
   }, SESSION_CLEANUP_INTERVAL_MS);
   cleanupTimer.unref();
 
-  const httpServer = createHttpServer(
-    (req: IncomingMessage, res: ServerResponse) => {
-      const url = req.url ?? "/";
-
-      // Landing page (setup helper)
-      if (url === "/" && req.method === "GET") {
-        const baseUrl = `${req.headers["x-forwarded-proto"] ?? "http"}://${req.headers.host ?? "localhost:" + String(config.server.port)}`;
-        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-        res.end(getLandingPageHtml(baseUrl));
-        return;
-      }
-
-      // Health-check endpoint
-      if (url === "/health" && req.method === "GET") {
-        res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ status: "ok", sessions: sessions.size }));
-        return;
-      }
-
-      // OpenAPI REST endpoints (/api/*, /openapi.json)
-      if (url.startsWith("/api/") || url.startsWith("/openapi.json")) {
-        void handleRestRequest(req, res, config)
-          .then((handled) => {
-            if (!handled) {
-              res.writeHead(404, { "Content-Type": "application/json" });
-              res.end(JSON.stringify({ error: "Not found" }));
-            }
-          })
-          .catch((err: unknown) => {
-            const msg = err instanceof Error ? err.message : String(err);
-            if (!res.headersSent) {
-              res.writeHead(500, { "Content-Type": "application/json" });
-              res.end(JSON.stringify({ success: false, error: msg }));
-            }
-          });
-        return;
-      }
-
-      // MCP endpoint — per-session transport routing
-      if (url === MCP_ENDPOINT || url.startsWith(MCP_ENDPOINT + "?")) {
-        void handleMcpRequest(req, res, config, sessions);
-        return;
-      }
-
-      // Everything else → 404
-      res.writeHead(404, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Not found" }));
+  return {
+    handle: (req, res) => { route(req, res, config, sessions, limiter); },
+    sessionCount: () => sessions.size(),
+    close: async () => {
+      clearInterval(cleanupTimer);
+      await sessions.closeAll();
     },
-  );
+  };
+}
+
+async function startHttpTransport(config: AppConfig): Promise<McpServer> {
+  const app = createHttpApp(config);
+  const httpServer = createHttpServer(app.handle);
 
   const { port } = config.server;
-
   await new Promise<void>((resolve, reject) => {
     httpServer.on("error", reject);
     httpServer.listen(port, () => {
-      process.stderr.write(
-        `[assembly-api-mcp] HTTP 서버가 포트 ${String(port)}에서 시작되었습니다. (엔드포인트: ${MCP_ENDPOINT})\n`,
-      );
+      log(`HTTP 서버가 포트 ${String(port)}에서 시작되었습니다. (엔드포인트: ${MCP_ENDPOINT})`);
       resolve();
     });
   });
@@ -171,95 +191,114 @@ async function startHttpTransport(config: AppConfig): Promise<McpServer> {
     warmClient.startPeriodicRefresh(); // 30분마다 정적 API 리프레시
   }
 
-  // Graceful shutdown
   const shutdown = async (): Promise<void> => {
-    process.stderr.write("[assembly-api-mcp] 서버를 종료합니다...\n");
-    clearInterval(cleanupTimer);
-    const closePromises = Array.from(sessions.values()).map((entry) =>
-      entry.transport.close(),
-    );
-    await Promise.all(closePromises);
-    sessions.clear();
+    log("서버를 종료합니다...");
+    await app.close();
     httpServer.close();
   };
-
-  process.on("SIGINT", () => {
-    void shutdown();
-  });
-  process.on("SIGTERM", () => {
-    void shutdown();
-  });
+  process.on("SIGINT", () => { void shutdown(); });
+  process.on("SIGTERM", () => { void shutdown(); });
 
   // Return a "template" server instance (not bound to any session)
   return buildMcpServer(config);
+}
+
+/** JSON-RPC 묶음 한 번에 담을 수 있는 메시지 수 */
+const MAX_BATCH_MESSAGES = 20;
+
+function tooManyRequests(res: ServerResponse, retryAfterSeconds: number): void {
+  sendJson(
+    res,
+    429,
+    {
+      success: false,
+      status: "RATE_LIMITED",
+      code: "RATE_LIMITED",
+      error: "요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
+      hint: `${String(retryAfterSeconds)}초 뒤에 다시 호출하세요.`,
+    },
+    { "Retry-After": String(retryAfterSeconds) },
+  );
+}
+
+async function openSession(
+  req: IncomingMessage,
+  res: ServerResponse,
+  config: AppConfig,
+  sessions: Sessions,
+  ip: string,
+  body: unknown,
+): Promise<void> {
+  // 접속마다의 설정: 인증키(헤더 또는 ?key=), 프로필, 입법센터 OC
+  const sessionConfig = overrideConfigFromParams(config, parseSessionParams(req));
+  const id = randomUUID();
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => id });
+
+  // 기다리기 전에 자리부터 잡는다. 나중에 넣으면 동시에 온 접속들이 모두 상한 검사를 통과한다.
+  sessions.add(id, transport, ip);
+  transport.onclose = () => { sessions.forget(id); };
+
+  try {
+    await buildMcpServer(sessionConfig).connect(transport);
+    await transport.handleRequest(req, res, body);
+  } catch (err: unknown) {
+    sessions.discard(id);
+    throw err;
+  }
+  // 초기화 요청이 아니었으면 세션이 만들어지지 않는다. 잡아 둔 자리를 돌려준다.
+  if (!transport.sessionId) sessions.discard(id);
 }
 
 async function handleMcpRequest(
   req: IncomingMessage,
   res: ServerResponse,
   config: AppConfig,
-  sessions: Map<string, SessionEntry>,
+  sessions: Sessions,
+  limiter: IpRateLimiter,
+  ip: string,
 ): Promise<void> {
-  const sessionId = req.headers["mcp-session-id"] as string | undefined;
+  const header = req.headers["mcp-session-id"];
+  const sessionId = Array.isArray(header) ? header[0] : header;
 
-  // Existing session — route to stored transport
-  if (sessionId && sessions.has(sessionId)) {
-    const entry = sessions.get(sessionId)!;
-    entry.lastUsed = Date.now();
-    await entry.transport.handleRequest(req, res);
-    return;
-  }
-
-  // New session — only allowed via POST (initialization) or when no session ID
-  if (!sessionId && req.method === "POST") {
-    // 세션 수 제한 (메모리 보호): 가득 차면 가장 오래 쓰지 않은 세션을 닫아 자리를 만든다.
-    // 새 접속을 거절하면 초기화 요청만 반복해도 서비스 전체를 막을 수 있다.
-    if (sessions.size >= MAX_SESSIONS) {
-      const oldest = [...sessions.entries()].sort(([, a], [, b]) => a.lastUsed - b.lastUsed)[0];
-      if (oldest) {
-        sessions.delete(oldest[0]);
-        void oldest[1].transport.close().catch(() => undefined);
+  try {
+    // POST는 본문을 먼저 읽는다. 묶음(배열)은 메시지 수만큼 요청 수로 센다.
+    const body = req.method === "POST" ? await readJsonBody(req) : undefined;
+    if (Array.isArray(body)) {
+      if (body.length > MAX_BATCH_MESSAGES) {
+        sendJson(res, 400, { error: `한 번에 보낼 수 있는 메시지는 ${String(MAX_BATCH_MESSAGES)}개까지입니다.` });
+        return;
+      }
+      // 요청 1건은 이미 셌으므로 나머지 메시지만 더 센다
+      const extra = body.length - 1;
+      const decision = extra > 0 ? limiter.check(ip, Date.now(), extra) : undefined;
+      if (decision && !decision.allowed) {
+        tooManyRequests(res, decision.retryAfterSeconds);
+        return;
       }
     }
-    // URL 쿼리 파라미터로 세션별 config 생성 (key, profile)
-    const params = parseSessionParams(req);
-    const sessionConfig = overrideConfigFromParams(config, params);
 
-    const newTransport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: () => randomUUID(),
-    });
-    const newServer = buildMcpServer(sessionConfig);
-    await newServer.connect(newTransport);
-
-    // Handle the request (this will generate the session ID in the response)
-    await newTransport.handleRequest(req, res);
-
-    // Store the session using the transport's generated session ID
-    const newSessionId = newTransport.sessionId;
-    if (newSessionId) {
-      sessions.set(newSessionId, {
-        transport: newTransport,
-        server: newServer,
-        lastUsed: Date.now(),
-      });
-      process.stderr.write(
-        `[assembly-api-mcp] 새 세션 생성: ${newSessionId} (총 ${sessions.size}개)\n`,
-      );
-
-      // Clean up when transport closes
-      newTransport.onclose = () => {
-        sessions.delete(newSessionId);
-        process.stderr.write(
-          `[assembly-api-mcp] 세션 종료: ${newSessionId} (남은 ${sessions.size}개)\n`,
-        );
-      };
+    const existing = sessionId ? sessions.touch(sessionId) : undefined;
+    if (existing) {
+      await existing.handleRequest(req, res, body);
+      return;
     }
+    // 새 세션은 세션 ID 없이 온 POST(초기화)로만 만든다
+    if (!sessionId && req.method === "POST") {
+      await openSession(req, res, config, sessions, ip, body);
+      return;
+    }
+  } catch (err: unknown) {
+    if (err instanceof BodyError) {
+      if (!res.headersSent) sendJson(res, err.status, { error: err.message });
+      return;
+    }
+    log(`MCP 요청 처리 실패: ${err instanceof Error ? err.message : String(err)}`);
+    if (!res.headersSent) sendJson(res, 500, { error: "Internal error" });
     return;
   }
 
   // 모르는 세션 ID는 404 (MCP 규격: 클라이언트가 새로 초기화한다). 세션 ID 없이 온 비초기화 요청은 400.
-  res.writeHead(sessionId ? 404 : 400, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ error: sessionId ? "Session not found. Re-initialize." : "Missing session ID" }));
+  sendJson(res, sessionId ? 404 : 400, { error: sessionId ? "Session not found. Re-initialize." : "Missing session ID" });
 }
 
 // ---------------------------------------------------------------------------

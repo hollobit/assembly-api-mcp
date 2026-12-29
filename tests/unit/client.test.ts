@@ -9,11 +9,13 @@ function createTestConfig(overrides: Partial<AppConfig["apiKeys"]> = {}): AppCon
       dataGoKrServiceKey: "test-data-go-kr-key",
       nanetApiKey: undefined,
       naboApiKey: undefined,
+      lawmakingOc: undefined,
       ...overrides,
     },
     server: { transport: "stdio", port: 3000, logLevel: "info" },
     cache: { enabled: false, ttlStatic: 86400, ttlDynamic: 3600 },
     apiResponse: { defaultType: "json", defaultPageSize: 20, maxPageSize: 100 },
+    profile: "lite",
   };
 }
 

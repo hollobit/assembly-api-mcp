@@ -12,7 +12,7 @@ import {
   API_BASE_URLS,
   hasAssemblyKey,
 } from "../config.js";
-import { createCache, buildCacheKey, type Cache } from "./cache.js";
+import { createCache, sharedCache, buildCacheKey, type Cache } from "./cache.js";
 import { mcpLogger } from "./mcp-logger.js";
 import { API_CODES } from "./codes.js";
 import { RESULT_NO_DATA, RESULT_OK, toApiError } from "./errors.js";
@@ -49,7 +49,10 @@ export interface ApiResult {
 export function createApiClient(config: AppConfig) {
   const { assemblyApiKey } = config.apiKeys;
   const keyless = !hasAssemblyKey(config);
-  const cache: Cache = createCache(config.cache);
+  // HTTP 서버는 세션이 많으므로 캐시를 함께 쓴다. stdio는 프로세스가 곧 한 사용자다.
+  const cache: Cache = config.server.transport === "http"
+    ? sharedCache(config.cache, keyless)
+    : createCache(config.cache);
   const monitor: Monitor = createMonitor();
   const rateLimiter: RateLimiter = createRateLimiter();
 
@@ -356,6 +359,13 @@ async function resolveHost(hostname: string): Promise<string | undefined> {
  * (HTTPS에서 호스트를 IP로 교체하면 SSL 인증서 불일치가 발생하므로
  *  URL은 변경하지 않고 OS DNS 캐시를 활용합니다.)
  */
+class HttpStatusError extends Error {
+  constructor(status: number, statusText: string) {
+    super(`HTTP 오류: ${String(status)} ${statusText}`);
+    this.name = "HttpStatusError";
+  }
+}
+
 async function fetchWithErrorHandling(url: string): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -368,17 +378,23 @@ async function fetchWithErrorHandling(url: string): Promise<unknown> {
     // DNS 프리워밍 실패는 무시
   }
 
-  let response: Response;
+  // 제한 시간은 본문을 다 받을 때까지 유지한다. 헤더만 오고 본문이 멈추는 경우도 끊어야 한다.
+  let rawText: string;
   try {
-    response = await fetch(url, {
+    const response = await fetch(url, {
       signal: controller.signal,
       keepalive: true,
       headers: {
         "User-Agent": USER_AGENT,
       },
     });
+    if (!response.ok) {
+      throw new HttpStatusError(response.status, response.statusText);
+    }
+    rawText = await response.text();
   } catch (err: unknown) {
-    if (err instanceof Error && err.name === "AbortError") {
+    if (err instanceof HttpStatusError) throw new Error(err.message);
+    if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) {
       throw new Error(`API 요청 시간 초과 (${FETCH_TIMEOUT_MS / 1000}초). 잠시 후 다시 시도하세요.`);
     }
     const message = err instanceof Error ? err.message : String(err);
@@ -387,11 +403,6 @@ async function fetchWithErrorHandling(url: string): Promise<unknown> {
     clearTimeout(timer);
   }
 
-  if (!response.ok) {
-    throw new Error(`HTTP 오류: ${response.status} ${response.statusText}`);
-  }
-
-  const rawText = await response.text();
   // BOM 제거 + trim
   const text = rawText.replace(/^\uFEFF/, "").trim();
 

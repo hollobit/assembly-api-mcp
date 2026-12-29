@@ -46,7 +46,7 @@ export function registerAssemblySessionTool(server: McpServer, config: AppConfig
       date_from: z.string().optional()
         .describe("시작 날짜 (YYYY-MM-DD, YYYY-MM 또는 YYYY). schedule: 생략 시 오늘부터 2주, meeting: 회의일 접두 일치(생략 시 올해)"),
       date_to: z.string().optional()
-        .describe("종료 날짜 (YYYY-MM-DD). schedule 모드 범위 검색 (최대 6개월)"),
+        .describe("종료 날짜 (YYYY-MM-DD). schedule: 범위 검색(최대 6개월). meeting(본회의·위원회): date_from과 함께 일 단위 범위"),
       meeting_type: z.enum(["본회의", "위원회", "소위원회", "국정감사", "인사청문회", "공청회", "예결위", "특별위", "국정조사", "시정연설", "인사청문", "토론회"]).optional()
         .describe("회의 종류 (meeting 모드, 기본: 위원회). 인사청문=인사청문 요청안 처리현황, 토론회=세미나 일정"),
       conf_id: z.string().optional().describe("회의록 ID (meeting 모드: 안건·의안 목록 포함 상세 조회)"),

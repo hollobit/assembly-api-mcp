@@ -169,7 +169,16 @@ async function collectAnswers(options: SetupOptions, clients: readonly ClientTar
   }
 }
 
-export async function runSetup(argv: readonly string[] = process.argv.slice(3)): Promise<void> {
+/** 설정 파일을 찾을 기준 폴더. 테스트에서 임시 폴더로 바꾼다. */
+export interface SetupPaths {
+  readonly cwd?: string;
+  readonly home?: string;
+}
+
+export async function runSetup(
+  argv: readonly string[] = process.argv.slice(3),
+  paths: SetupPaths = {},
+): Promise<void> {
   const options = parseSetupArgs(argv);
   if (options.help) {
     say(SETUP_USAGE);
@@ -180,7 +189,7 @@ export async function runSetup(argv: readonly string[] = process.argv.slice(3)):
   say(`국회 API MCP 서버 설치 (${PACKAGE_NAME} v${VERSION})`);
   say("");
 
-  const answers = await collectAnswers(options, listClients());
+  const answers = await collectAnswers(options, listClients(paths.cwd, paths.home));
   if (answers.targets.length === 0) {
     say("설정할 클라이언트가 없습니다. --client 옵션으로 지정하세요.");
     say(SETUP_USAGE);

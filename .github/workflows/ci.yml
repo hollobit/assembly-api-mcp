@@ -29,8 +29,8 @@ jobs:
       - name: Check version strings
         run: node scripts/check-versions.mjs
 
-      - name: Lint (type check)
-        run: npm run lint
+      - name: Type check (source and tests)
+        run: npm run typecheck
 
       - name: Build
         run: npm run build

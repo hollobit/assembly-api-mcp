@@ -84,12 +84,18 @@ const billHints: Hinter = (args, payload, profile) => {
   }
   if (args.mode === "stats") return { notFound };
   const ref = text(item?.["의안번호"]) ?? text(item?.["billNo"]);
+  // 기본 검색은 의원 발의안만 본다. 이름으로 찾을 때는 대안·정부안도 찾는 길을 알려 준다.
+  const name = text(args.bill_name) ?? text(args.keyword);
+  const widen = name && !args.bill_type && !args.proposer
+    ? `위원회 대안·정부 제출안까지: assembly_bill(bill_name="${name}", bill_type="all")`
+    : undefined;
   return {
     next: [
       ...(ref ? [`상세·심사경과: assembly_bill(bill_id="${ref}")`] : []),
+      ...(widen ? [widen] : []),
       ...morePages(args, payload),
     ],
-    notFound,
+    notFound: widen ? `${notFound} 의원 발의안만 찾았습니다. ${widen}` : notFound,
   };
 };
 

@@ -11,7 +11,7 @@
 import { type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type ZodRawShape } from "zod";
 import { type AppConfig, hasAssemblyKey } from "../../config.js";
-import { runWithRequestNotes } from "../../api/request-context.js";
+import { runWithRequestNotes, type RequestLogSender } from "../../api/request-context.js";
 import { formatToolError } from "../helpers.js";
 import { wrapError, wrapSuccess, type Payload } from "./envelope.js";
 import { hintsFor } from "./hints.js";
@@ -70,6 +70,12 @@ export function finalize(
   );
 }
 
+/** 이 서버(세션)의 클라이언트에게 로그를 보내는 함수. REST처럼 클라이언트가 없으면 undefined. */
+function logSender(server: McpServer): RequestLogSender | undefined {
+  if (typeof server.sendLoggingMessage !== "function") return undefined;
+  return (params) => server.sendLoggingMessage(params as Parameters<McpServer["sendLoggingMessage"]>[0]);
+}
+
 export function registerAssemblyTool<Shape extends ZodRawShape>(
   server: McpServer,
   config: AppConfig,
@@ -97,7 +103,7 @@ export function registerAssemblyTool<Shape extends ZodRawShape>(
     (async (rawArgs: Record<string, unknown>, extra: unknown) => {
       const args = normalizeArgs(rawArgs);
       try {
-        const noted = await runWithRequestNotes(() => handler(args, extra));
+        const noted = await runWithRequestNotes(() => handler(args, extra), logSender(server));
         return finalize(meta, config, args, noted.result, noted.truncated);
       } catch (err: unknown) {
         return finalize(meta, config, args, formatToolError(err));

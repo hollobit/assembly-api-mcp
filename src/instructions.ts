@@ -29,6 +29,16 @@ const FULL_EXTRA = `
 
 Full 프로필 추가 도구: bill_detail(법안 1건의 발의자·회의·회의록·표결·예산심사를 fields로 골라 조회), committee_detail(위원 명단), petition_detail(청원 검색·상세·통계), research_data(국회도서관·입법조사처·예산정책처·발간물·미래연구원 자료 제목 검색), get_nabo(예산정책처 보고서).`;
 
-export function buildInstructions(profile: "lite" | "full"): string {
-  return profile === "full" ? `${COMMON}${FULL_EXTRA}` : COMMON;
+const SHARED_KEY_NOTE = `
+
+이 접속은 사용자 인증키 없이 서버 운영자의 공용 키로 조회한다. 호출 한도를 다른 사용자와 함께 쓰므로, RATE_LIMITED가 나오면 사용자에게 본인 인증키(무료)를 발급받아 연결하라고 안내한다.`;
+
+export interface InstructionOptions {
+  /** 서버가 빌려준 공용 키로 조회하는 접속인지 */
+  readonly sharedKey?: boolean;
+}
+
+export function buildInstructions(profile: "lite" | "full", options: InstructionOptions = {}): string {
+  const base = profile === "full" ? `${COMMON}${FULL_EXTRA}` : COMMON;
+  return options.sharedKey ? `${base}${SHARED_KEY_NOTE}` : base;
 }

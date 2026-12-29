@@ -14,7 +14,8 @@ description: Use this skill when the user asks about the Korean National Assembl
 | 의원이 누구인지, 어느 당·지역구인지 | `assembly_member(name=…)` 또는 `party`, `district`, `committee` |
 | 의원의 발의 법안·표결·경력까지 | `assembly_member(name=…, analyze=true)` |
 | 전직·역대 의원 | `assembly_member(scope="history", name=…)` |
-| 법안 찾기 | `assembly_bill(bill_name="핵심어")` |
+| 법안 찾기 (의원 발의 법률안) | `assembly_bill(bill_name="핵심어")` |
+| 위원회 대안·정부 제출안까지 찾기 | `assembly_bill(bill_name="핵심어", bill_type="all")`. 대안만은 `"alternative"`, 정부안만은 `"government"`. `proposer`·`status`로는 거르지 못한다 |
 | 법안 한 건의 내용·심사 경과 | `assembly_bill(bill_id="의안번호 또는 PRC_…")` |
 | 본회의 표결 결과, 누가 찬성·반대했나 | `assembly_session(type="vote", bill_id=…)` |
 | 국회 일정 | `assembly_session(type="schedule")` — 날짜를 생략하면 오늘부터 2주 |
@@ -50,4 +51,6 @@ description: Use this skill when the user asks about the Korean National Assembl
 
 ## 인증키
 
-키 없이도 동작한다(체험 모드, 호출당 5건). 전체 자료가 필요하면 https://open.assembly.go.kr 에서 무료 인증키를 발급받아 플러그인 설정의 "열린국회정보 인증키"에 넣는다.
+플러그인은 공개 원격 서버에 연결한다. 키를 비워 두면 서버 운영자의 공용 키로 조회하므로 호출 한도를 다른 사용자와 함께 쓴다. `RATE_LIMITED`가 나오거나 자주 쓴다면 https://open.assembly.go.kr 에서 무료 인증키를 발급받아 플러그인 설정의 "열린국회정보 인증키"에 넣으라고 안내한다.
+
+키 없이 로컬로 설치했거나 직접 운영하는 서버에 키가 없으면 체험 모드(호출당 5건)로 동작한다.

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from "vitest";
 import {
   createMonitor,
   type Monitor,
@@ -30,7 +30,7 @@ function makeMetric(
 // ===========================================================================
 
 describe("createMonitor", () => {
-  let stderrSpy: ReturnType<typeof vi.spyOn>;
+  let stderrSpy: MockInstance<typeof process.stderr.write>;
 
   beforeEach(() => {
     stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
@@ -164,7 +164,7 @@ describe("createMonitor", () => {
 // ===========================================================================
 
 describe("createRateLimiter", () => {
-  let stderrSpy: ReturnType<typeof vi.spyOn>;
+  let stderrSpy: MockInstance<typeof process.stderr.write>;
 
   beforeEach(() => {
     stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);

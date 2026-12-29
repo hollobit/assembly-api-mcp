@@ -143,7 +143,7 @@ npx tsx src/cli.ts lawmaking --type plan --key 교육
 npx tsx src/cli.ts lawmaking --type notice
 
 # 종료된 입법예고
-npx tsx src/cli.ts lawmaking --type notice --key 1
+npx tsx src/cli.ts lawmaking --type notice --diff 1
 
 # 특정 법령 예고 검색
 npx tsx src/cli.ts lawmaking --type notice --keyword 인공지능

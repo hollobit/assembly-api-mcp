@@ -8,6 +8,7 @@
 
 import "dotenv/config";
 import { createServer } from "./server.js";
+import { VERSION } from "./version.js";
 import { API_KEY_GUIDE, KEYLESS_ROW_LIMIT, hasAssemblyKey, loadConfig, loadRemoteConfig } from "./config.js";
 
 async function main(): Promise<void> {
@@ -24,6 +25,19 @@ async function main(): Promise<void> {
       process.stderr.write(`설치 실패: ${err instanceof Error ? err.message : String(err)}\n`);
       process.exitCode = 1;
     }
+    return;
+  }
+
+  // cli 명령: npx assembly-api-mcp cli members --name 박주민
+  if (command === "cli") {
+    const { runCli } = await import("./cli/run.js");
+    process.exitCode = await runCli(process.argv.slice(3));
+    return;
+  }
+
+  // 버전 확인
+  if (command === "--version" || command === "-v") {
+    process.stdout.write(`${VERSION}\n`);
     return;
   }
 

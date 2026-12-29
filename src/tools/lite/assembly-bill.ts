@@ -103,17 +103,20 @@ function formatSearchRow(
   row: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
   // API마다 필드명이 다르다: 발의법률안(COMMITTEE/PROC_RESULT/DETAIL_LINK),
-  // 계류·처리·최근처리(CURR_COMMITTEE/PROC_RESULT_CD/LINK_URL)
+  // 계류·처리·최근처리(CURR_COMMITTEE/PROC_RESULT_CD/LINK_URL), 통합(PPSR_NM/JRCMIT_NM/PPSL_DT)
   const entries: readonly (readonly [string, unknown])[] = [
     ["의안ID", row.BILL_ID],
     ["의안번호", row.BILL_NO],
     ["의안명", row.BILL_NAME ?? row.BILL_NM],
-    ["제안자", row.PROPOSER],
-    ["제안자구분", row.PROPOSER_KIND],
-    ["소관위원회", row.COMMITTEE ?? row.CURR_COMMITTEE],
-    ["제안일", row.PROPOSE_DT],
-    ["처리상태", row.PROC_RESULT ?? row.PROC_RESULT_CD ?? "계류"],
-    ["처리일", row.PROC_DT],
+    ["의안종류", row.BILL_KND],
+    ["제안자", row.PROPOSER ?? row.PPSR_NM],
+    ["제안자구분", row.PROPOSER_KIND ?? row.PPSR_KND],
+    ["소관위원회", row.COMMITTEE ?? row.CURR_COMMITTEE ?? row.JRCMIT_NM],
+    ["제안일", row.PROPOSE_DT ?? row.PPSL_DT],
+    // 본회의 결과가 없으면 계류다. 소관위 결과는 본회의 결과와 섞지 않고 따로 싣는다.
+    ["처리상태", row.PROC_RESULT ?? row.PROC_RESULT_CD ?? row.RGS_CONF_RSLT ?? "계류"],
+    ["소관위처리결과", row.JRCMIT_PROC_RSLT],
+    ["처리일", row.PROC_DT ?? row.RGS_RSLN_DT],
     ["대표발의자", row.RST_PROPOSER],
     ["공동발의자", row.PUBL_PROPOSER],
     ["상세링크", row.DETAIL_LINK ?? row.LINK_URL],
@@ -202,6 +205,63 @@ function buildSearchQuery(
 }
 
 // ---------------------------------------------------------------------------
+// 의안정보 통합 검색 (제안자 종류 무관)
+// ---------------------------------------------------------------------------
+
+/** bill_type → 통합 API의 제안자 구분(PPSR_KND). all은 구분 없이 찾는다. */
+const PROPOSER_KIND_BY_TYPE: Readonly<Record<string, string | undefined>> = {
+  alternative: "위원장",
+  government: "정부",
+  all: undefined,
+};
+
+/**
+ * 기본 검색은 의원 발의 법률안만 본다. 위원회 대안·정부 제출안까지 찾을 때는
+ * 의안정보 통합 API를 쓴다. 이 API는 제안자 이름으로는 거르지 못한다.
+ */
+async function searchAllProposers(
+  api: ReturnType<typeof createApiClient>,
+  params: {
+    readonly bill_type: string;
+    readonly bill_name?: string;
+    readonly proposer?: string;
+    readonly status?: string;
+    readonly committee?: string;
+    readonly age?: number;
+    readonly page?: number;
+    readonly page_size?: number;
+  },
+  maxPageSize: number,
+): Promise<{ content: { type: "text"; text: string }[] }> {
+  const kind = PROPOSER_KIND_BY_TYPE[params.bill_type];
+  // 통합 API가 받지 않는 조건은 조용히 버리지 않고 알린다
+  const ignored = [
+    ...(params.proposer ? ["proposer"] : []),
+    ...(params.status && params.status !== "all" ? ["status"] : []),
+  ];
+  const result = await api.fetchOpenAssembly(API_CODES.ALL_BILLS, {
+    ERACO: `제${String(params.age ?? CURRENT_AGE)}대`,
+    ...(params.bill_name ? { BILL_NM: params.bill_name } : {}),
+    ...(params.committee ? { JRCMIT_NM: params.committee } : {}),
+    ...(kind ? { PPSR_KND: kind } : {}),
+    pIndex: params.page ?? 1,
+    pSize: Math.min(params.page_size ?? DEFAULT_SEARCH_PAGE_SIZE, maxPageSize),
+  });
+  return {
+    content: [{
+      type: "text" as const,
+      text: JSON.stringify({
+        total: result.totalCount,
+        items: result.rows.map(formatSearchRow),
+        ...(ignored.length > 0
+          ? { notice: `bill_type을 주면 ${ignored.join("·")} 조건은 적용되지 않습니다. 이 조건으로 찾으려면 bill_type 없이 검색하세요.` }
+          : {}),
+      }),
+    }],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Mode handlers
 // ---------------------------------------------------------------------------
 
@@ -261,21 +321,9 @@ async function handleSearch(
   },
   maxPageSize: number,
 ): Promise<{ content: { type: "text"; text: string }[] }> {
-  // bill_type="alternative" → 위원회안/대안 API
-  if (params.bill_type === "alternative") {
-    const altParams: Record<string, string | number> = {
-      AGE: params.age ?? CURRENT_AGE,
-    };
-    if (params.page) altParams.pIndex = params.page;
-    if (params.page_size) altParams.pSize = Math.min(params.page_size, maxPageSize);
-    const result = await api.fetchOpenAssembly("nxtkyptyaolzcbfwl", altParams);
-    const formatted = result.rows.map(formatSearchRow);
-    return {
-      content: [{
-        type: "text" as const,
-        text: JSON.stringify({ total: result.totalCount, items: formatted }),
-      }],
-    };
+  // bill_type → 의안정보 통합 API (위원회 대안·정부 제출안까지 포함)
+  if (params.bill_type) {
+    return searchAllProposers(api, { ...params, bill_type: params.bill_type }, maxPageSize);
   }
 
   // committee + status="pending" → 위원회 계류법률안 API (CURR_COMMITTEE 필수, 부분 일치)
@@ -378,6 +426,9 @@ async function handleTrack(
   const committeeConfs = new Map<string, readonly Record<string, unknown>[]>();
   const billMeetingsMap = new Map<string, readonly Record<string, unknown>[]>();
 
+  // 실패한 부가 조회 수. 빈 결과와 실패를 구분해 알리기 위해 센다.
+  const failures = { history: 0, committee_meetings: 0, bill_meetings: 0 };
+
   if (includeHistory && uniqueBills.length > 0) {
     await sendProgress(extra, 3, totalSteps, "심사 이력 조회 중...");
     const top5 = uniqueBills.slice(0, TRACK_TOP_N);
@@ -388,6 +439,7 @@ async function handleTrack(
           .fetchOpenAssembly(API_CODES.BILL_REVIEW, { BILL_NM: bill.billName })
           .then((result) => ({ billNo: bill.billNo, rows: result.rows }))
           .catch((err: unknown) => {
+            failures.history += 1;
             const msg = err instanceof Error ? err.message : String(err);
             mcpLogger.log(
               "warning",
@@ -416,10 +468,10 @@ async function handleTrack(
               회의결과: r.PROC_RESULT_CD ?? r.CONF_RESULT,
             })),
           }))
-          .catch(() => ({
-            billNo: bill.billNo,
-            meetings: [] as Record<string, unknown>[],
-          })),
+          .catch(() => {
+            failures.committee_meetings += 1;
+            return { billNo: bill.billNo, meetings: [] as Record<string, unknown>[] };
+          }),
       ),
     );
 
@@ -438,10 +490,10 @@ async function handleTrack(
             billNo: bill.billNo,
             records: result.rows,
           }))
-          .catch(() => ({
-            billNo: bill.billNo,
-            records: [] as readonly Record<string, unknown>[],
-          })),
+          .catch(() => {
+            failures.bill_meetings += 1;
+            return { billNo: bill.billNo, records: [] as readonly Record<string, unknown>[] };
+          }),
       ),
     );
 
@@ -468,6 +520,12 @@ async function handleTrack(
     billMeetingsObj[billNo] = records;
   }
 
+  const sectionErrors = Object.fromEntries(
+    Object.entries(failures)
+      .filter(([, count]) => count > 0)
+      .map(([section, count]) => [section, `${String(count)}건의 조회가 실패했습니다.`]),
+  );
+
   return {
     content: [{
       type: "text" as const,
@@ -479,6 +537,7 @@ async function handleTrack(
         histories: Object.keys(historiesObj).length > 0 ? historiesObj : undefined,
         committee_meetings: Object.keys(committeeConfsObj).length > 0 ? committeeConfsObj : undefined,
         bill_meetings: Object.keys(billMeetingsObj).length > 0 ? billMeetingsObj : undefined,
+        ...(Object.keys(sectionErrors).length > 0 ? { section_errors: sectionErrors } : {}),
       }),
     }],
   };
@@ -562,7 +621,7 @@ export function registerAssemblyBillTool(
     {
       name: "assembly_bill",
       title: "법안 검색·상세·통계",
-      description: "국회 의안을 검색·추적·분석합니다. 의안명/제안자로 검색, bill_id로 상세, keywords로 주제 추적, mode=stats로 통계 조회.",
+      description: "국회 의안을 검색·추적·분석합니다. 의안명/제안자로 검색, bill_id로 상세, keywords로 주제 추적, mode=stats로 통계 조회. 기본 검색은 의원 발의 법률안이며, 위원회 대안·정부 제출안까지 찾으려면 bill_type=\"all\"을 준다.",
     },
     {
       bill_name: z
@@ -592,9 +651,9 @@ export function registerAssemblyBillTool(
           "상태 필터: all(전체), pending(계류), processed(처리완료), recent(최근 본회의). 기본: all",
         ),
       bill_type: z
-        .enum(["alternative"])
+        .enum(["alternative", "government", "all"])
         .optional()
-        .describe("의안 유형: alternative(위원회안/대안)"),
+        .describe("제안자 종류: alternative(위원회 대안·위원회안), government(정부 제출), all(의원·위원장·정부 모두). 생략하면 의원 발의 법률안만 검색"),
       keywords: z
         .string()
         .optional()
