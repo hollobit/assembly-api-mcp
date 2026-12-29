@@ -70,13 +70,12 @@ export async function handleSubcommittees(
 ): Promise<Record<string, unknown>> {
   // date_to만 준 요청은 meetingPeriod가 거절한다 (본회의·위원회와 같은 기준)
   if (!params.date_from?.trim() && !params.date_to?.trim()) return handleUndated(api, params, pageSize);
-  const period = meetingPeriod(params);
-  const range = effectiveRange(period);
-  const [dedicated, general] = await Promise.allSettled([
-    // (인자를 펼쳐 넘기지 않는다: 펼치면 읽지 않은 인자까지 쓴 것으로 잡혀 ignored_filters에서 빠진다)
-    collectRecords(api, SUBCOMMITTEE_LIST, params, range),
-    collectAgendaMeetings(api, params, period, "위원회"),
-  ]);
+  // 위원회 회의 목록이 한 번에 받을 수 있는 기간을 정한다. 전용 목록은 그 기간을 그대로 따른다
+  // (각자 정하면 한쪽만 잘린 기간을 써서, 이어 받는 기간과 회의가 겹친다).
+  const [general] = await Promise.allSettled([collectAgendaMeetings(api, params, meetingPeriod(params), "위원회")]);
+  const range = effectiveRange(general.status === "fulfilled" ? general.value.period : meetingPeriod(params));
+  // (인자를 펼쳐 넘기지 않는다: 펼치면 읽지 않은 인자까지 쓴 것으로 잡혀 ignored_filters에서 빠진다)
+  const [dedicated] = await Promise.allSettled([collectRecords(api, SUBCOMMITTEE_LIST, params, range)]);
   if (dedicated.status === "rejected" && general.status === "rejected") throw dedicated.reason;
 
   const listed = dedicated.status === "fulfilled" ? dedicated.value.meetings : [];

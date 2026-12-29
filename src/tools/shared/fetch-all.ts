@@ -5,7 +5,7 @@
  * 상한(maxRows)을 넘으면 받은 만큼만 돌려주고 complete=false 로 알린다.
  */
 
-import { type ApiClient } from "../../api/client.js";
+import { type ApiClient, type ApiResult } from "../../api/client.js";
 import { noteShortfall } from "../../api/request-context.js";
 
 type Row = Readonly<Record<string, unknown>>;
@@ -28,15 +28,29 @@ function noted(apiCode: string, result: FetchAllResult): FetchAllResult {
   return result;
 }
 
-export async function fetchAllRows(
+/** 첫 쪽이 한도보다 적게 왔는데 전체는 더 많다: 상위 API가 일부만 준다 (체험 모드 등). 더 받아도 같은 결과다. */
+export function isSampled(first: ApiResult): boolean {
+  return first.rows.length < UPSTREAM_PAGE_LIMIT && first.rows.length < first.totalCount;
+}
+
+/** 첫 쪽만 받는다. 전체 건수를 먼저 보고 더 받을지, 구간을 나눌지 정할 때 쓴다. */
+export function fetchFirstPage(
   api: ApiClient,
   apiCode: string,
   params: Readonly<Record<string, string | number>>,
+): Promise<ApiResult> {
+  return api.fetchOpenAssembly(apiCode, { ...params, pIndex: 1, pSize: UPSTREAM_PAGE_LIMIT });
+}
+
+/** 이미 받은 첫 쪽에 이어 나머지 쪽을 받는다. */
+export async function fetchRemaining(
+  api: ApiClient,
+  apiCode: string,
+  params: Readonly<Record<string, string | number>>,
+  first: ApiResult,
   maxRows: number = DEFAULT_MAX_ROWS,
 ): Promise<FetchAllResult> {
-  const first = await api.fetchOpenAssembly(apiCode, { ...params, pIndex: 1, pSize: UPSTREAM_PAGE_LIMIT });
   const wanted = Math.min(first.totalCount, maxRows);
-  // 첫 페이지가 한도보다 적게 왔으면(체험 모드 등) 더 받아도 같은 결과다
   if (first.rows.length >= wanted || first.rows.length < UPSTREAM_PAGE_LIMIT) {
     return noted(apiCode, { rows: first.rows, totalCount: first.totalCount, complete: first.rows.length >= first.totalCount });
   }
@@ -49,6 +63,15 @@ export async function fetchAllRows(
   );
   const rows = [...first.rows, ...rest.flatMap((page) => page.rows)];
   return noted(apiCode, { rows, totalCount: first.totalCount, complete: rows.length >= first.totalCount });
+}
+
+export async function fetchAllRows(
+  api: ApiClient,
+  apiCode: string,
+  params: Readonly<Record<string, string | number>>,
+  maxRows: number = DEFAULT_MAX_ROWS,
+): Promise<FetchAllResult> {
+  return fetchRemaining(api, apiCode, params, await fetchFirstPage(api, apiCode, params), maxRows);
 }
 
 export const INCOMPLETE_NOTICE =

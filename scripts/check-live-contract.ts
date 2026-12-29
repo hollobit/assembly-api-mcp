@@ -6,7 +6,8 @@
  * 단위 시험(tests/unit/meeting-list-contract.test.ts)은 우리가 아는 원자료의 버릇만 흉내 낸다.
  * 원자료가 같은 회의를 두 번 싣는 것처럼 몰랐던 버릇은 실제 자료로만 드러나므로,
  * 릴리스 전에 같은 계약을 실제 자료에 한 번 돌린다. 기대 건수는 적지 않는다(자료는 늘 바뀐다).
- * 확인하는 것은 성질뿐이다: 중복 없음, 기간 준수, 쪽 크기 무관, 이어 받기에 겹침 없음, 좁힌 결과 ⊆ 넓힌 결과.
+ * 확인하는 것은 성질뿐이다: 중복 없음, 기간 준수, 쪽 크기 무관, 이어 받기에 겹침 없음, 좁힌 결과 ⊆ 넓힌 결과,
+ * 같은 기간의 여러 표기가 같은 집합, 부가 자료가 실린 회의와 이어짐, 일치안건수 ≤ 전체안건수.
  */
 import { loadConfig } from "../src/config.js";
 import { createToolRunner } from "../src/services/tool-runner.js";
@@ -18,6 +19,7 @@ const TYPES = ["본회의", "위원회", "소위원회", "국정감사", "인사
 const RANGES: readonly (readonly [string, string])[] = [["2025-11-18", "2025-11-20"], ["2024-08-01", "2024-08-31"], ["2024-05-01", "2024-06-30"]];
 const LONG: readonly [string, string] = ["2021-01-01", "2025-12-31"];
 const MAX_PAGES = 400;
+const SAFE_PAGE_SIZE = 20;
 
 const runner = createToolRunner(loadConfig());
 const failures: string[] = [];
@@ -108,6 +110,62 @@ async function checkContinuation(type: string, keyword: string): Promise<void> {
   process.stdout.write(`  이어 받기 ${type} "${keyword}": ${String(seen.length)}건\n`);
 }
 
+/** 쪽과 next_args를 끝까지 따라가 모은다 */
+async function everything(args: Record<string, unknown>): Promise<{ ids: string[]; statuses: string[] }> {
+  const ids: string[] = [];
+  const statuses: string[] = [];
+  let next: Record<string, unknown> | undefined = args;
+  for (let step = 0; next && step < 12; step += 1) {
+    // 쪽이 크면 응답 길이 때문에 항목이 줄어 쪽 번호만으로는 이어 받지 못한다. 줄지 않을 크기로 받는다.
+    const part = await allPages(next, SAFE_PAGE_SIZE);
+    check(part.first.truncated === undefined, `${JSON.stringify(next)}: 쪽 크기 ${String(SAFE_PAGE_SIZE)}에서도 응답이 줄었다`);
+    ids.push(...part.items.map(idOf));
+    statuses.push(String(part.first.status));
+    const more = part.first.next_args as Record<string, unknown> | undefined;
+    next = more ? Object.fromEntries(Object.entries(more).filter(([k]) => k !== "type" && k !== "page_size")) : undefined;
+  }
+  return { ids, statuses };
+}
+
+const sameSet = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && [...a].sort().join() === [...b].sort().join();
+
+/** 계약 6·7: 같은 해를 어떻게 적든(연, 연~연, 달마다 따로) 끝까지 받으면 같은 집합이다 */
+async function checkNotations(type: string, year: string): Promise<void> {
+  const alone = await everything({ meeting_type: type, date_from: year });
+  const both = await everything({ meeting_type: type, date_from: year, date_to: year });
+  const months: string[] = [];
+  for (let m = 1; m <= 12; m += 1) months.push(...(await everything({ meeting_type: type, date_from: `${year}-${String(m).padStart(2, "0")}` })).ids);
+  check(new Set(alone.ids).size === alone.ids.length, `${type} ${year}: 같은 회의가 두 번 나왔다`);
+  check(sameSet(alone.ids, both.ids), `${type} ${year}: date_from만 ${String(alone.ids.length)}건 ≠ date_from·date_to ${String(both.ids.length)}건`);
+  check(sameSet(alone.ids, months), `${type} ${year}: date_from만 ${String(alone.ids.length)}건 ≠ 달마다 ${String(months.length)}건`);
+  process.stdout.write(`  표기 ${type} ${year}: ${String(alone.ids.length)}건 (${alone.statuses.join(",")})\n`);
+}
+
+/** 계약 8: 부가 자료는 그 쪽에 실린 회의와 이어진다 */
+async function checkRelated(type: string, args: Record<string, unknown>): Promise<void> {
+  const payload = await call({ meeting_type: type, include_explanations: true, page_size: 30, ...args });
+  const items = itemsOf(payload);
+  const pairs = new Set(items.map((m) => `${dayOf(m).slice(0, 4)}|${String(m["위원회"]).replace(/\s+/g, "")}`));
+  const confIds = new Set(items.map((m) => String(m["회의록ID"])));
+  const rows = (name: string): readonly Item[] => (Array.isArray(payload[name]) ? (payload[name] as Item[]) : []);
+  const label = `${type} ${JSON.stringify(args)}`;
+  check(rows("audit_reports").every((r) => pairs.has(`${String(r.RPT_YR)}|${String(r.CMIT_NM).replace(/\s+/g, "")}`)), `${label}: 실린 회의와 연도·위원회가 다른 감사보고서가 붙었다`);
+  check(rows("explanations").every((r) => confIds.has(String(r.CONF_ID))), `${label}: 실린 회의가 아닌 회의의 설명이 붙었다`);
+  if (items.length > 0) check(Array.isArray(payload.explanations) && payload.related_scope !== undefined, `${label}: 부가 자료의 범위(related_scope)가 없다`);
+}
+
+/** 계약 9: 검색어를 주면 일치안건수 ≤ 전체안건수, 안 주면 일치안건수가 없다 */
+async function checkCounts(type: string, keyword: string): Promise<void> {
+  const range = { meeting_type: type, date_from: "2025-11-18", date_to: "2025-11-20", page_size: 100 };
+  const plain = itemsOf(await call(range));
+  check(plain.every((m) => !("일치안건수" in m) && m["안건수"] === m["전체안건수"]), `${type}: 검색어 없이 일치안건수가 있거나 안건수 ≠ 전체안건수`);
+  const total = new Map(plain.map((m) => [idOf(m), Number(m["전체안건수"])]));
+  const found = itemsOf(await call({ ...range, keyword }));
+  check(found.every((m) => !("안건수" in m) && typeof m["일치안건수"] === "number"), `${type} ${keyword}: 일치안건수가 없거나 뜻이 모호한 안건수가 남았다`);
+  check(found.every((m) => m["전체안건수"] === null || (m["전체안건수"] === total.get(idOf(m)) && Number(m["일치안건수"]) <= Number(m["전체안건수"]))),
+    `${type} ${keyword}: 전체안건수가 검색어 없는 조회와 다르거나 일치안건수보다 작다`);
+}
+
 for (const type of TYPES) {
   const before = failures.length;
   await checkType(type);
@@ -116,6 +174,12 @@ for (const type of TYPES) {
 await checkContinuation("소위원회", "해양수산법안심사소위원회");
 await checkContinuation("위원회", "조세소위원회");
 await checkContinuation("본회의", "인공지능");
+for (const type of ["소위원회", "위원회", "본회의"]) await checkNotations(type, "2025");
+for (const type of ["국정감사", "공청회"]) await checkNotations(type, "2024");
+for (const args of [{ date_from: "2023-11-08", committee: "국회운영위원회" }, { date_from: "2024-10-07", committee: "정무위원회" }, { date_from: "2024" }, {}]) await checkRelated("국정감사", args);
+for (const args of [{ date_from: "2024-01-10" }, { age: 21 }, {}]) await checkRelated("공청회", args);
+await checkRelated("국정조사", {});
+for (const [type, keyword] of [["소위원회", "정보통신"], ["위원회", "정보통신"], ["위원회", "인공지능"], ["본회의", "법률안"]] as const) await checkCounts(type, keyword);
 
 process.stdout.write(`\n확인 ${String(checks)}건, 실패 ${String(failures.length)}건\n`);
 for (const failure of failures) process.stdout.write(`  - ${failure}\n`);

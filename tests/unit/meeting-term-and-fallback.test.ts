@@ -129,11 +129,11 @@ describe("하루 안건이 한 번에 받는 건수를 넘을 때", () => {
 
   it("상한을 넘겨 다 받지 못하면 건수와 함께 일부임을 알린다", async () => {
     const fake = createFakeApi({
-      [COMMITTEE]: (params: Params) => ({ totalCount: 19000, rows: Array.from({ length: Number(params.pSize) }, () => row("BIG", "2025-11-30")) }),
+      [COMMITTEE]: (params: Params) => ({ totalCount: 29000, rows: Array.from({ length: Number(params.pSize) }, () => row("BIG", "2025-11-30")) }),
     });
     const result = await handleMeeting(fake.api, { meeting_type: "위원회", date_from: "2025-11-30" }, LIMITS);
-    expect(result.coverage).toEqual({ agenda_rows: { total: 19000, returned: 10000 } });
-    expect(String(result.notice)).toContain("19000건 중 10000건만");
+    expect(result.coverage).toEqual({ agenda_rows: { total: 29000, returned: 20000 } });
+    expect(String(result.notice)).toContain("29000건 중 20000건만");
   });
 });
 

@@ -1,6 +1,6 @@
 # MCP 도구가 쓰는 국회 API 코드
 
-> 기준: v1.1.11 (2026-12-30)
+> 기준: v1.1.12 (2026-12-30)
 > API명과 필수 인자는 서버에 내장된 카탈로그(`src/api/catalog.generated.ts`)의 값입니다.
 > 도구의 인자와 동작은 [tool-mapping.md](tool-mapping.md)를 참조하세요.
 
@@ -101,7 +101,7 @@
 | `VCONFBILLLIST` | 회의별 의안목록 | - | conf_id: 의안 목록 |
 | `VCONFBLLLIST` | 회의별 안건목록 | `CONF_ID` | conf_id: 안건 목록 |
 | `VCONFATTAPPENDIXLIST` | 회의록별 부록 정보 | `CONF_ID` | conf_id: 부록 |
-| `VCONFATTEXPLANLIST` | 제안설명서 목록 | - | include_explanations=true: 제안설명서 |
+| `VCONFATTEXPLANLIST` | 제안설명서 목록 | - | include_explanations=true: 이 쪽 회의(CONF_ID)의 제안설명서 |
 
 표결 (`type="vote"`):
 

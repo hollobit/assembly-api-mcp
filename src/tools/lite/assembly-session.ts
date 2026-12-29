@@ -47,11 +47,11 @@ export function registerAssemblySessionTool(server: McpServer, config: AppConfig
       date_from: z.string().optional()
         .describe("시작 날짜 (YYYY-MM-DD, YYYY-MM 또는 YYYY). schedule: 생략 시 오늘부터 2주, meeting: 회의일 접두 일치(생략 시 올해)"),
       date_to: z.string().optional()
-        .describe("종료 날짜 (YYYY-MM-DD, YYYY-MM 또는 YYYY). schedule: 범위 검색(최대 6개월). meeting: date_from과 함께 범위 조회(어느 회의 종류든 date_to만 주면 거절). 4개 연도를 넘는 범위는 앞부분만 조회하고 next_args로 이어 받는다(이어 받은 응답끼리 회의가 겹치지 않는다)"),
+        .describe("종료 날짜 (YYYY-MM-DD, YYYY-MM 또는 YYYY). schedule: 범위 검색(최대 6개월). meeting: date_from과 함께 범위 조회(어느 회의 종류든 date_to만 주면 거절). 생략하면 date_from이 가리키는 기간 전체(date_from=\"2025\"는 date_from=\"2025\", date_to=\"2025\"와 같다). 한 번에 받을 수 없는 긴 범위는 앞부분만 조회하고 next_args로 이어 받는다(이어 받은 응답끼리 회의가 겹치지 않는다)"),
       meeting_type: z.enum(["본회의", "위원회", "소위원회", "국정감사", "인사청문회", "공청회", "예결위", "특별위", "국정조사", "시정연설", "인사청문", "토론회"]).optional()
         .describe("회의 종류 (meeting 모드, 기본: 위원회). 소위원회는 date_from을 주면 전용 목록과 위원회 회의 목록을 합쳐 찾는다(전용 목록은 일부만 싣는다). 인사청문=인사청문 요청안 처리현황, 토론회=세미나 일정"),
       conf_id: z.string().optional().describe("회의록 ID (meeting 모드: 안건·의안 목록 포함 상세 조회). 의안·안건은 한 쪽에 100건씩이며 더 있으면 coverage와 다음 page를 안내"),
-      include_explanations: z.boolean().optional().describe("제안설명서 목록 포함 여부 (meeting 모드, 기본: false)"),
+      include_explanations: z.boolean().optional().describe("이 쪽에 실린 회의의 제안설명서(회의록ID가 같은 것)를 explanations에 포함 (meeting 모드, 기본: false). 없으면 빈 배열"),
       keyword: z.string().optional()
         .describe("검색 키워드. schedule: 일정 내용, meeting: 안건명과 회의명(위원회·소위원회 이름) 양쪽에서 찾아 합친다(본회의는 안건명만, 국정감사 등 회의록 목록은 위원회·소위원회 이름만)"),
       committee: z.string().optional().describe("위원회명 (schedule/meeting 모드)"),

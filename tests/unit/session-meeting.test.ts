@@ -79,11 +79,11 @@ describe("handleMeeting — 위원회·본회의", () => {
   it("안건 행을 CONF_ID로 묶고 안건은 8개까지만 보여 준다", async () => {
     const many = Array.from({ length: 10 }, (_, i) => agendaRow("A", `안건${i + 1}`));
     const fake = createFakeApi({ [COMMITTEE]: [...many, agendaRow("B", "다른 안건"), agendaRow("A", "")] });
-    const result = await handleMeeting(fake.api, { date_from: "2026" }, LIMITS);
+    const result = await handleMeeting(fake.api, { date_from: "2026-04" }, LIMITS);
     expect(result.total).toBe(2);
     expect(result).not.toHaveProperty("notice");
     expect(itemsOf(result)[0]).toEqual({
-      회의록ID: "A", 회의명: "회의 A", 위원회: "법제사법위원회", 회의일: "2026-04-01", 안건수: 10,
+      회의록ID: "A", 회의명: "회의 A", 위원회: "법제사법위원회", 회의일: "2026-04-01", 안건수: 10, 전체안건수: 10,
       안건: Array.from({ length: 8 }, (_, i) => `안건${i + 1}`),
       회의록URL: "https://x.kr/A.pdf", 영상URL: "https://x.kr/A",
     });
@@ -93,8 +93,10 @@ describe("handleMeeting — 위원회·본회의", () => {
   it("날짜를 주지 않으면 KST 기준 올해로 조회한다", async () => {
     const fake = createFakeApi();
     const result = await handleMeeting(fake.api, {}, LIMITS);
-    expect(fake.calls).toEqual([{ code: COMMITTEE, params: { DAE_NUM: 22, CONF_DATE: "2027", pIndex: 1, pSize: 1000 } }]);
-    expect(result.period).toBe("2027");
+    // 한 해는 어떻게 적든 열두 달로 조회한다 ("2027"과 "2027"~"2027"이 같은 조회가 되도록)
+    expect(fake.calls.map((c) => c.params.CONF_DATE)).toEqual(Array.from({ length: 12 }, (_, i) => `2027-${String(i + 1).padStart(2, "0")}`));
+    expect(fake.calls.every((c) => c.code === COMMITTEE && c.params.DAE_NUM === 22)).toBe(true);
+    expect(result.period).toBe("2027-01-01~2027-12-31");
   });
 
   it("date_from·keyword·committee·age를 업스트림 인자로 넘긴다", async () => {
@@ -111,15 +113,15 @@ describe("handleMeeting — 위원회·본회의", () => {
 
   it("본회의는 본회의 API를 쓰고 COMM_NAME을 보내지 않는다", async () => {
     const fake = createFakeApi({ [PLENARY]: [agendaRow("P", "의사일정", { COMM_NAME: undefined, CLASS_NAME: "국회본회의" })] });
-    const result = await handleMeeting(fake.api, { meeting_type: "본회의", committee: "법사위", date_from: "2026" }, LIMITS);
-    expect(fake.calls).toEqual([{ code: PLENARY, params: { DAE_NUM: 22, CONF_DATE: "2026", pIndex: 1, pSize: 1000 } }]);
+    const result = await handleMeeting(fake.api, { meeting_type: "본회의", committee: "법사위", date_from: "2026-04" }, LIMITS);
+    expect(fake.calls).toEqual([{ code: PLENARY, params: { DAE_NUM: 22, CONF_DATE: "2026-04", pIndex: 1, pSize: 1000 } }]);
     expect(itemsOf(result)[0].위원회).toBe("국회본회의");
   });
 
   it("회의 단위로 페이지를 나누고, 안건이 잘리면 안내한다", async () => {
     const rows = ["A", "A", "B", "C"].map((id) => agendaRow(id, "안건"));
     const fake = createFakeApi({ [COMMITTEE]: { totalCount: 900, rows } });
-    const result = await handleMeeting(fake.api, { date_from: "2026", page: 2, page_size: 2 }, LIMITS);
+    const result = await handleMeeting(fake.api, { date_from: "2026-04", page: 2, page_size: 2 }, LIMITS);
     expect(result.total).toBe(3);
     expect(itemsOf(result).map((i) => i.회의록ID)).toEqual(["C"]);
     expect(result.notice).toContain("900건");
@@ -130,13 +132,20 @@ describe("handleMeeting — 회의록 목록", () => {
   it("국정감사는 ERACO=제22대로 전부 받아 회의 단위로 쪽을 나눈다", async () => {
     const fake = createFakeApi({
       [AUDIT]: Array.from({ length: 25 }, (_, i) => auditRow(String(i + 1), "법사위")),
-      AUDITREPORTRESULT: [{ RPT_TTL: "결과보고서" }],
+      // 서버가 조건을 무시하고 다른 해·다른 위원회 보고서까지 준다고 본다
+      AUDITREPORTRESULT: [
+        { RPT_YR: "2026", CMIT_NM: "법사위", RPT_TTL: "결과보고서" },
+        { RPT_YR: "2025", CMIT_NM: "법사위", RPT_TTL: "지난해 보고서" },
+        { RPT_YR: "2026", CMIT_NM: "행안위", RPT_TTL: "다른 위원회 보고서" },
+      ],
     });
     const result = await handleMeeting(fake.api, { meeting_type: "국정감사", page: 3, page_size: 10 }, LIMITS);
     // 서버의 쪽 번호를 쓰지 않는다: 원자료에 같은 회의가 두 번 실려 있으면 쪽마다 같은 회의가 나온다
     expect(fake.paramsOf(AUDIT)).toEqual([{ ERACO: "제22대", pIndex: 1, pSize: 1000 }]);
-    expect(fake.paramsOf("AUDITREPORTRESULT")).toEqual([{ pSize: 5 }]);
-    expect(result).toMatchObject({ age: 22, total: 25, audit_reports: [{ RPT_TTL: "결과보고서" }] });
+    expect(fake.paramsOf("AUDITREPORTRESULT")).toEqual([{ RPT_YR: "2026", pIndex: 1, pSize: 1000 }]);
+    // 이 쪽 회의의 연도·위원회와 같은 보고서만 붙는다
+    expect(result).toMatchObject({ age: 22, total: 25, audit_reports: [{ RPT_YR: "2026", CMIT_NM: "법사위", RPT_TTL: "결과보고서" }] });
+    expect(result.related_scope).toMatchObject({ audit_reports: { rpt_yr: ["2026"], committees: ["법사위"] } });
     expect(itemsOf(result).map((i) => i.회의록ID)).toEqual(["21", "22", "23", "24", "25"]);
     expect(result).not.toHaveProperty("notice");
   });
@@ -194,11 +203,25 @@ describe("handleMeeting — 회의록 목록", () => {
   });
 
   it("include_explanations는 제안설명서를 덧붙인다", async () => {
-    const fake = createFakeApi({ VCONFATTEXPLANLIST: [{ FILE_CN: "제안설명" }] });
+    const fake = createFakeApi({
+      VCONFPHCONFLIST: [auditRow("H1", "법사위"), auditRow("H2", "법사위")],
+      VCONFATTEXPLANLIST: [{ CONF_ID: "H1", FILE_CN: "제안설명" }, { CONF_ID: "OTHER", FILE_CN: "다른 회의의 설명" }],
+    });
     const result = await handleMeeting(fake.api, { meeting_type: "공청회", include_explanations: true }, LIMITS);
     expect(fake.codes()).toEqual(["VCONFPHCONFLIST", "VCONFATTEXPLANLIST"]);
-    expect(fake.paramsOf("VCONFATTEXPLANLIST")).toEqual([{ ERACO: "제22대", pSize: 5 }]);
-    expect(result.explanations).toEqual([{ FILE_CN: "제안설명" }]);
+    expect(fake.paramsOf("VCONFATTEXPLANLIST")).toEqual([{ ERACO: "제22대", pIndex: 1, pSize: 1000 }]);
+    // 이 쪽에 실린 회의의 설명만 붙는다
+    expect(result.explanations).toEqual([{ CONF_ID: "H1", FILE_CN: "제안설명" }]);
+  });
+
+  it("이어지는 설명이 없으면 빈 배열이다 (다른 회의의 설명을 붙이지 않는다)", async () => {
+    const fake = createFakeApi({
+      VCONFPHCONFLIST: [auditRow("053772", "법사위")],
+      VCONFATTEXPLANLIST: [{ CONF_ID: "053838", FILE_CN: "[제안설명서]" }],
+    });
+    const result = await handleMeeting(fake.api, { meeting_type: "공청회", include_explanations: true }, LIMITS);
+    expect(result.explanations).toEqual([]);
+    expect(result.related_scope).toMatchObject({ explanations: { conf_ids: 1 } });
   });
 });
 
