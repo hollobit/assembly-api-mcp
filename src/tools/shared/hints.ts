@@ -68,13 +68,15 @@ const memberHints: Hinter = (args, payload) => {
 };
 
 const billHints: Hinter = (args, payload, profile) => {
-  const notFound = "bill_name을 더 짧은 핵심어로 바꾸거나, status(pending/processed/all)와 age(대수)를 조정하세요.";
+  // 약칭(인공지능기본법)은 의안명에 없는 표기라 0건이 나온다. 없다고 단정하지 않게 이유를 알린다.
+  const notFound = "의안명에 들어 있는 표기 그대로만 검색됩니다. 붙여 쓴 약칭(예: 인공지능기본법)은 찾지 못하니 핵심어만(예: 인공지능) 넣으세요. status(pending/processed/all)와 age(대수)도 조정해 보세요.";
   const item = firstItem(payload);
   if (args.bill_id && item) {
     const ref = text(item["의안번호"]) ?? text(item["의안ID"]) ?? String(args.bill_id);
     return {
       next: [
         `본회의 표결(찬반·의원별): assembly_session(type="vote", bill_id="${ref}")`,
+        ...(args.include_summary ? [] : [`제안이유·주요내용: assembly_bill(bill_id="${ref}", include_summary=true)`]),
         ...(profile === "full"
           ? [`발의자·회의록·표결 한 번에: bill_detail(bill_id="${ref}", fields=["proposers","meetings","minutes","vote"])`]
           : []),
@@ -84,6 +86,18 @@ const billHints: Hinter = (args, payload, profile) => {
   }
   if (args.mode === "stats") return { notFound };
   const ref = text(item?.["의안번호"]) ?? text(item?.["billNo"]);
+  // 추적 모드는 쪽을 넘기지 않는다. 키워드별 상위 건수만 모으므로 다음 쪽 안내를 내지 않는다.
+  if (args.keywords) {
+    return {
+      next: [
+        ...(ref ? [`상세·심사경과: assembly_bill(bill_id="${ref}")`] : []),
+        ...(args.include_history ? [] : ["상위 5건의 처리 경과·회의까지: include_history=true"]),
+      ],
+      notFound,
+      // 키워드별 결과를 합친 목록이라 쪽 번호로 이어받을 수 없다
+      noPaging: true,
+    };
+  }
   // 기본 검색은 의원 발의안만 본다. 이름으로 찾을 때는 대안·정부안도 찾는 길을 알려 준다.
   const name = text(args.bill_name) ?? text(args.keyword);
   const widen = name && !args.bill_type && !args.proposer
@@ -151,6 +165,8 @@ const orgHints: Hinter = (args, payload, profile) => {
             ]
           : [],
         notFound: "위원회 이름의 일부(예: 법제사법, 국토교통)나 약칭(법사위)으로 검색하세요.",
+        // 이름으로 거른 목록이라 받은 쪽과 돌려준 행의 위치가 맞지 않는다
+        noPaging: true,
       };
     }
     case "legislation_notice": {
@@ -176,13 +192,27 @@ const discoverHints: Hinter = (args, payload) => {
   };
 };
 
+/** params 안에 원시 쪽 인자(pIndex, pSize)를 직접 넣었는지 */
+function usesRawPaging(args: Args): boolean {
+  const params = args.params;
+  if (!params || typeof params !== "object") return false;
+  return Object.keys(params).some((name) => ["PINDEX", "PSIZE"].includes(name.toUpperCase()));
+}
+
 const queryHints: Hinter = (args, payload) => ({
+  // 원시 인자로 쪽을 넘기면 page·page_size 기준의 위치 계산이 맞지 않는다
+  ...(usesRawPaging(args) ? { noPaging: true } : {}),
   next: morePages(args, payload),
   notFound: `조건에 맞는 자료가 없습니다. discover_apis(api_code="${String(args.api_code ?? "")}")로 인자 이름과 예시 값을 확인하세요.`,
 });
 
 const billDetailHints: Hinter = (args) => ({
-  next: [`의원별 표결: assembly_session(type="vote", bill_id="${String(args.bill_id ?? "")}")`],
+  next: [
+    `의원별 표결: assembly_session(type="vote", bill_id="${String(args.bill_id ?? "")}")`,
+    ...(Array.isArray(args.fields) && args.fields.includes("summary")
+      ? []
+      : [`제안이유·주요내용: bill_detail(bill_id="${String(args.bill_id ?? "")}", fields=["summary"])`]),
+  ],
   notFound: "의안ID(PRC_…) 또는 의안번호를 확인하세요. assembly_bill(bill_name=…)로 먼저 검색할 수 있습니다.",
 });
 

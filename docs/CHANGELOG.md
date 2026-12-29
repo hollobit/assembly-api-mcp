@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.3] - 2026-12-29
+
+공개 서버를 다른 국회 MCP와 비교 실측한 검토에서 나온 문제를 고쳤습니다. 도구 이름과 Lite 6 / Full 11 구성은 그대로입니다.
+
+### Fixed
+
+- **추적 모드가 다른 의안의 심사 이력을 붙이던 문제**: `assembly_bill(keywords=…, include_history=true)`가 필터를 무시하는 `BILLJUDGE`를 법안명으로 불러, 응답은 `OK`인데 21대의 무관한 의안 이력이 붙었습니다. 이 API를 쓰지 않고, 의안번호로 확정한 그 의안의 처리 경과(소관위→법사위→본회의→공포)만 붙입니다. 요청과 다른 의안의 자료가 돌아오면 붙이지 않고 `INCOMPLETE`로 알립니다.
+- **추적 모드의 소관위 회의가 빈 항목(`{}`)으로 나오던 문제**: 없는 필드명을 읽고 있었습니다. `bill_detail`과 같은 변환 함수를 쓰도록 합쳤습니다(`회의명`, `회의일`, `결과`).
+- **긴 응답을 줄인 뒤 다음 쪽이 건너뛰던 문제**: 50건을 요청해 25건만 실린 응답의 `next`가 `page=2`를 가리켜 26~50번째가 빠졌습니다. 줄인 응답은 `status`가 `TRUNCATED`이고, `next`가 남은 건수에 맞는 `page_size`와 `page`를 함께 안내합니다. 안내만 따라가면 빠지거나 겹치는 행이 없습니다.
+- **제안이유를 "제공되지 않는다"고 안내하던 문제**: `BPMBILLSUMMARY`로 조회할 수 있습니다. 아래 Added 참고.
+- `page=0`·음수·소수와 `page_size=0`이 통과하던 문제. `INVALID_PARAMETER`로 거절합니다.
+
+### Added
+
+- **제안이유 및 주요내용**: `assembly_bill(bill_id=…, include_summary=true)`, `bill_detail(bill_id=…, fields=["summary"])`. 조문 전문은 아닙니다. 등록된 내용이 없으면 `null`, 조회에 실패하면 `INCOMPLETE`입니다.
+- 추적 모드가 `bill_type`을 받습니다. 위원회 대안·정부 제출안까지 키워드로 추적할 수 있습니다. 예전에는 조용히 무시됐습니다.
+- 추적 모드 응답의 `keyword_totals`(키워드별 전체 건수)와 `ignored_filters`(적용되지 않은 인자). `bill_type` 검색의 `ignored_filters`.
+- 의안 상세의 `조회시각`: 열린국회정보에서 그 기록을 받아 온 시각.
+- `discover_apis`·`query_assembly` 카탈로그에 `ALLBILLV2`, `BPMBILLSUMMARY` 추가(공식 API 목록에 없어 빠져 있었습니다).
+- 환경변수 `CACHE_TTL_BILL`(기본 300초).
+
+### Changed
+
+- **성능**: 추적 모드의 부가 조회(처리 경과·소관위 회의·회의록)를 의안별·종류별로 차례로 기다리지 않고 한꺼번에 보냅니다. `bill_type`을 준 추적은 검색 결과에 처리 경과가 들어 있어 추가 호출이 없습니다.
+- **성능**: 의안ID(`BILL_ID`)가 들어간 요청은 캐시하지 않았으나, 의안 1건 조회(`BILL_ID`·`BILL_NO`)를 5분간 캐시합니다. 같은 의안의 상세·회의·표결을 다시 볼 때 상위 API를 부르지 않습니다. 의안번호 조회는 1시간에서 5분으로 줄었고, 만료된 값은 돌려주지 않고 새로 받습니다.
+- **성능**: 통계 모드의 7개 API, 의안ID로 조회한 상세의 기본정보·발의자를 동시에 조회합니다.
+- 추적 모드의 `histories`는 원시 행 배열에서 처리 경과 객체로, `committee_meetings`·`bill_meetings`는 정리된 필드로 바뀌었습니다. 실패 영역 이름은 `history`에서 `histories`로 바뀌었습니다.
+- 약칭 검색(`인공지능기본법`)이 0건일 때 핵심어로 다시 찾도록 안내합니다.
+- `assembly-bill.ts`에서 추적 모드를 `bill-track.ts`로, 의안 부가 조회를 `shared/bill-sections.ts`로 나눴습니다.
+
 ## [1.1.2] - 2026-12-29
 
 ### Fixed

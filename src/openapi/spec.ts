@@ -84,7 +84,7 @@ function toolParams(runner: ToolRunner, route: RouteDef): readonly ParamDef[] {
 
 const RESPONSES = {
   "200": {
-    description: "조회 결과. data.status가 OK / NOT_FOUND / LIMITED / INCOMPLETE 중 하나다.",
+    description: "조회 결과. data.status가 OK / NOT_FOUND / LIMITED / TRUNCATED / INCOMPLETE 중 하나다.",
     content: {
       "application/json": {
         schema: {

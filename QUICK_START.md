@@ -169,7 +169,7 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills/22236
 
 | HTTP | 경우 |
 |---|---|
-| 200 | 조회함 (`NOT_FOUND`, `LIMITED`, `INCOMPLETE` 포함) |
+| 200 | 조회함 (`NOT_FOUND`, `LIMITED`, `TRUNCATED`, `INCOMPLETE` 포함) |
 | 400 | `MISSING_PARAMETER`, `INVALID_PARAMETER` |
 | 401 | `AUTH_ERROR`, `MISSING_KEY` |
 | 403 | `PROFILE_REQUIRED`: Full 전용 경로를 `profile=full` 없이 호출 |

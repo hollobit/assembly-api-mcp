@@ -14,7 +14,7 @@
 | `assembly_bill` | Lite/Full | 의안 검색+상세+추적+통계 (keyword 검색, bill_id 상세, keywords 추적, mode=stats 통계, bill_type으로 위원회 대안·정부 제출안) | search_bills + track_legislation |
 | `assembly_session` | Lite/Full | 일정+회의록+표결 (type=schedule/meeting/vote) | get_schedule + search_meetings + get_votes |
 | `assembly_org` | Lite/Full | 위원회+청원+입법예고+보도자료+국민참여입법센터 (type=committee/petition/legislation_notice/press/lawmaking) | get_committees + search_petitions + get_legislation_notices |
-| `discover_apis` | Lite/Full | 내장 카탈로그(281개 API) 탐색 | (변경 없음) |
+| `discover_apis` | Lite/Full | 내장 카탈로그(283개 API) 탐색 | (변경 없음) |
 | `query_assembly` | Lite/Full | API 코드로 직접 호출 (범용) | (변경 없음) |
 | `bill_detail` | Full | 의안 심층 (상세+심사경과+제안자+회의+회의록+표결+예결산 심사) | get_bill_detail + get_bill_review + get_bill_history + get_bill_proposers |
 | `committee_detail` | Full | 위원회 심층 (현황+개정대상 법률) | get_committees (확장) |
@@ -221,4 +221,4 @@
 3. **discover_apis로 281개 API를 탐색**하면, 기본 도구로 커버되지 않는 데이터도 query_assembly를 통해 직접 조회할 수 있습니다. 필요한 인자도 함께 알려 줍니다.
 4. **Full 모드를 사용하면** 의안 상세, 심사 정보, 청원, 예산, 연구보고서 등 추가 도구를 활용할 수 있습니다.
 5. **시기를 특정하면 더 정확합니다.** "22대 국회", "이번 정기국회", "최근 3개월" 등 기간을 명시하세요.
-6. **응답의 `status`를 보고 판단합니다.** `NOT_FOUND`는 자료가 없다는 뜻이고, `LIMITED`는 체험 모드라 일부만 받았다는 뜻입니다. `INCOMPLETE`는 일부 조회가 실패했다는 뜻입니다. 오류 코드는 조회하지 못했다는 뜻이므로 "없다"는 답으로 받아들이면 안 됩니다.
+6. **응답의 `status`를 보고 판단합니다.** `NOT_FOUND`는 자료가 없다는 뜻이고, `LIMITED`는 체험 모드라 일부만 받았다는 뜻입니다. `TRUNCATED`는 응답이 길어 이번 쪽의 일부만 실렸다는 뜻이며, `next`에 나온 `page_size`·`page`로 이어 받습니다. `INCOMPLETE`는 일부 조회가 실패했다는 뜻입니다. 오류 코드는 조회하지 못했다는 뜻이므로 "없다"는 답으로 받아들이면 안 됩니다.

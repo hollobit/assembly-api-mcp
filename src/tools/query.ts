@@ -11,6 +11,7 @@ import { createApiClient } from "../api/client.js";
 import { findCatalogEntry, requiredParams } from "../api/catalog.js";
 import { formatToolError } from "./helpers.js";
 import { registerAssemblyTool } from "./shared/register.js";
+import { pageParam, pageSizeParam } from "./shared/paging.js";
 
 // ---------------------------------------------------------------------------
 // Registration
@@ -43,11 +44,8 @@ export function registerQueryTools(
         .record(z.string(), z.union([z.string(), z.number()]))
         .optional()
         .describe("API 파라미터 (예: {AGE: 22, BILL_NAME: '교육'})"),
-      page: z.number().optional().describe("페이지 번호 (기본: 1)"),
-      page_size: z
-        .number()
-        .optional()
-        .describe("페이지 크기 (기본: 20)"),
+      page: pageParam("페이지 번호 (기본: 1)"),
+      page_size: pageSizeParam("페이지 크기 (기본: 20)"),
     },
     async (params) => {
       try {

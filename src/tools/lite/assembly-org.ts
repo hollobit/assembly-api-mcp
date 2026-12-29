@@ -19,6 +19,7 @@ import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
 import { getPetitionDetail, listPetitions } from "../shared/petitions.js";
 import { registerAssemblyTool } from "../shared/register.js";
+import { pageParam, pageSizeParam } from "../shared/paging.js";
 
 // lawmaking API 응답에서 리스트 추출 헬퍼
 function extractLawmakingRows(result: Record<string, unknown>): Record<string, unknown>[] {
@@ -481,8 +482,8 @@ export function registerAssemblyOrgTool(
       lang: z.enum(["en"]).optional()
         .describe("언어: en이면 영문 API 사용 (committee/press 모드 지원)"),
       age: z.number().optional().describe("대수 (예: 22)"),
-      page: z.number().optional().describe("페이지 번호 (기본: 1)"),
-      page_size: z.number().optional().describe("페이지 크기 (기본: 20, 최대: 100)"),
+      page: pageParam("페이지 번호 (기본: 1)"),
+      page_size: pageSizeParam("페이지 크기 (기본: 20, 최대: 100)"),
       // lawmaking 공통
       keyword: z.string().optional()
         .describe("검색 키워드 (lawmaking 모든 카테고리 공통, UTF-8 인코딩)"),

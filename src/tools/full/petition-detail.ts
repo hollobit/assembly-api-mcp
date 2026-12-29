@@ -12,6 +12,7 @@ import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
 import { getPetitionDetail, listPetitions } from "../shared/petitions.js";
 import { registerAssemblyTool } from "../shared/register.js";
+import { pageParam, pageSizeParam } from "../shared/paging.js";
 
 export function registerPetitionDetailTool(
   server: McpServer,
@@ -36,8 +37,8 @@ export function registerPetitionDetailTool(
         .describe("처리상태 필터 (기본: pending). pending=계류, processed=처리완료, all=전체"),
       keyword: z.string().optional().describe("청원명 검색 키워드"),
       age: z.number().optional().describe("대수 (예: 22)"),
-      page: z.number().optional().describe("페이지 번호 (기본: 1)"),
-      page_size: z.number().optional().describe("페이지 크기 (기본: 20, 최대: 100)"),
+      page: pageParam("페이지 번호 (기본: 1)"),
+      page_size: pageSizeParam("페이지 크기 (기본: 20, 최대: 100)"),
     },
     async (params) => {
       try {

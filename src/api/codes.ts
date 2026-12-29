@@ -26,7 +26,10 @@ export const API_CODES = {
   ALL_BILLS: "ALLBILLV2",
   /** 의안 접수목록 (AGE 불필요, 118,682건) */
   BILL_RECEIVED: "BILLRCP",
-  /** 의안 심사정보 (AGE 불필요, 35,329건) */
+  /**
+   * 의안 심사정보 (AGE 불필요, 35,329건).
+   * 의안명·의안ID·의안번호 필터를 모두 무시하고 전체 목록을 준다. 특정 의안의 이력 조회에 쓰면 안 된다.
+   */
   BILL_REVIEW: "BILLJUDGE",
   /** 의안 상세정보 (BILL_ID 필요) */
   BILL_DETAIL: "BILLINFODETAIL",
@@ -42,6 +45,12 @@ export const API_CODES = {
   BILL_COMMITTEE_CONF: "BILLJUDGECONF",
   /** 법사위 회의정보 (BILL_ID 필요) */
   BILL_LAW_COMMITTEE_CONF: "BILLLWJUDGECONF",
+  /** 의안별 회의록 목록 (BILL_ID 필요) */
+  BILL_MINUTES: "VCONFBILLCONFLIST",
+  /** 제안이유 및 주요내용 (BILL_NO 필요. BILL_ID로는 조회되지 않는다) */
+  BILL_SUMMARY: "BPMBILLSUMMARY",
+  /** 의안정보 통합 — 의안번호 1건 조회 (BILL_NO 필요) */
+  BILL_BY_NO: "ALLBILL",
 
   // ── 표결 ────────────────────────────────────
   /** 의안별 표결현황 — 표결이 이뤄진 모든 종류의 안건 (AGE 필요) */

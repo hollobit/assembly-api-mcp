@@ -11,6 +11,7 @@ import { createApiClient } from "../../api/client.js";
 import { API_CODES } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
 import { registerAssemblyTool } from "../shared/register.js";
+import { pageSizeParam } from "../shared/paging.js";
 
 /** 위원 명단은 전체(약 450명)를 받아 위원회로 거른다 */
 const ALL_MEMBERS_FETCH_SIZE = 1000;
@@ -34,7 +35,7 @@ export function registerCommitteeDetailTool(
       include_members: z.boolean().optional().describe("위원 명단 포함 여부 (committee_name 지정 시 기본: true)"),
       include_resources: z.boolean().optional().describe("위원회 부가정보 포함 여부"),
       age: z.number().optional().describe("대수 (예: 22)"),
-      page_size: z.number().optional().describe("페이지 크기 (기본: 100, 최대: 100)"),
+      page_size: pageSizeParam("페이지 크기 (기본: 100, 최대: 100)"),
     },
     async (params) => {
       try {

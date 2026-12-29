@@ -40,6 +40,8 @@ interface OpenAssemblyRawResponse {
 export interface ApiResult {
   readonly totalCount: number;
   readonly rows: readonly Record<string, unknown>[];
+  /** 열린국회정보에서 실제로 받아 온 시각 (ISO 8601). 캐시에서 꺼낸 결과는 처음 받은 시각 그대로다. */
+  readonly fetchedAt?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -64,14 +66,19 @@ export function createApiClient(config: AppConfig) {
     API_CODES.VOTE_PLENARY,
   ]);
 
-  function getTtl(apiCode: string): number {
-    return STATIC_API_CODES.has(apiCode)
-      ? config.cache.ttlStatic
-      : config.cache.ttlDynamic;
+  /** 의안 1건을 가리키는 인자. 이런 요청은 캐시하되 수명을 짧게 준다. */
+  const SINGLE_BILL_PARAMS: readonly string[] = ["BILL_ID", "BILL_NO"];
+  const DEFAULT_BILL_TTL = 300;
+
+  function isSingleBill(params: Record<string, string | number>): boolean {
+    return SINGLE_BILL_PARAMS.some((name) => name in params);
   }
 
-  function shouldCache(params: Record<string, string | number>): boolean {
-    return !("BILL_ID" in params);
+  function getTtl(apiCode: string, params: Record<string, string | number>): number {
+    // 예전에는 BILL_ID 요청을 아예 캐시하지 않아 같은 의안을 볼 때마다 상위 API를 다시 불렀다.
+    // 정적 API라도 의안 1건을 가리키면("아직 표결 전" 같은 빈 결과 포함) 짧게만 둔다.
+    if (isSingleBill(params)) return Math.min(config.cache.ttlBill ?? DEFAULT_BILL_TTL, config.cache.ttlDynamic);
+    return STATIC_API_CODES.has(apiCode) ? config.cache.ttlStatic : config.cache.ttlDynamic;
   }
 
   /** 요청 중복 제거: 동일 URL에 대해 진행 중인 Promise를 공유 (최대 100건) */
@@ -111,22 +118,23 @@ export function createApiClient(config: AppConfig) {
       ...params,
     };
 
-    // 캐시 조회 — cacheKey를 1회만 계산
-    const cacheable = shouldCache(params);
-    const cacheKey = cacheable ? buildCacheKey(apiCode, queryParams) : "";
-    if (cacheable) {
-      // 1) 유효한 캐시 히트
-      const cached = cache.get<ApiResult>(cacheKey);
-      if (cached) return cached;
+    const cacheKey = buildCacheKey(apiCode, queryParams);
+    const ttl = getTtl(apiCode, queryParams);
 
-      // 2) Stale-While-Revalidate: 만료 캐시라도 즉시 반환, 백그라운드 갱신
-      const fetchFresh = () => doFetch(apiCode, queryParams, cacheKey, cacheable);
-      const stale = cache.getOrRevalidate<ApiResult>(cacheKey, fetchFresh, getTtl(apiCode));
+    // 1) 유효한 캐시 히트
+    const cached = cache.get<ApiResult>(cacheKey);
+    if (cached) return cached;
+
+    // 2) Stale-While-Revalidate: 만료 캐시라도 즉시 반환, 백그라운드 갱신.
+    //    의안 1건의 처리 경과는 오래된 값을 주면 안 되므로 만료되면 새로 받는다.
+    if (!isSingleBill(queryParams)) {
+      const fetchFresh = () => doFetch(apiCode, queryParams, cacheKey, ttl);
+      const stale = cache.getOrRevalidate<ApiResult>(cacheKey, fetchFresh, ttl);
       if (stale) return stale;
     }
 
     // 3) 캐시 미스 — 실제 fetch (중복 제거 적용)
-    return doFetch(apiCode, queryParams, cacheKey, cacheable);
+    return doFetch(apiCode, queryParams, cacheKey, ttl);
   }
 
   /** 실제 API 호출 + 중복 제거 */
@@ -134,19 +142,19 @@ export function createApiClient(config: AppConfig) {
     apiCode: string,
     queryParams: Record<string, string | number>,
     cacheKey: string,
-    cacheable: boolean,
+    ttl: number,
   ): Promise<ApiResult> {
     // 요청 중복 제거: 동일 cacheKey에 대해 진행 중인 Promise 재사용
-    const dedupeKey = cacheKey || `${apiCode}:${JSON.stringify(queryParams)}`;
+    const dedupeKey = cacheKey;
     const existing = inflight.get(dedupeKey);
     if (existing) return existing;
 
     // 동시 요청 수 제한 (메모리 보호)
     if (inflight.size >= MAX_INFLIGHT) {
-      return doFetchInner(apiCode, queryParams, cacheKey, cacheable);
+      return doFetchInner(apiCode, queryParams, cacheKey, ttl);
     }
 
-    const promise = doFetchInner(apiCode, queryParams, cacheKey, cacheable);
+    const promise = doFetchInner(apiCode, queryParams, cacheKey, ttl);
     inflight.set(dedupeKey, promise);
     // finally()가 만드는 파생 Promise의 거부를 처리하지 않으면 unhandledRejection으로
     // 프로세스가 종료된다. 원본 promise의 거부는 호출자가 받는다.
@@ -160,7 +168,7 @@ export function createApiClient(config: AppConfig) {
     apiCode: string,
     queryParams: Record<string, string | number>,
     cacheKey: string,
-    cacheable: boolean,
+    ttl: number,
   ): Promise<ApiResult> {
     const entries = Object.entries(queryParams)
       .map(
@@ -178,12 +186,11 @@ export function createApiClient(config: AppConfig) {
       rateLimiter.increment();
 
       const response = await fetchWithErrorHandling(url);
-      const result = parseOpenAssemblyResponse(response, apiCode);
-
-      if (cacheable) {
-        cache.set(cacheKey, result, getTtl(apiCode));
-      }
-
+      const result: ApiResult = {
+        ...parseOpenAssemblyResponse(response, apiCode),
+        fetchedAt: new Date().toISOString(),
+      };
+      cache.set(cacheKey, result, ttl);
       return result;
     } catch (err: unknown) {
       success = false;

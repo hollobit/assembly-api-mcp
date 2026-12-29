@@ -18,6 +18,7 @@ import {
 } from "../api/catalog.js";
 import { formatToolError } from "./helpers.js";
 import { registerAssemblyTool } from "./shared/register.js";
+import { pageSizeParam } from "./shared/paging.js";
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
@@ -86,7 +87,7 @@ export function registerDiscoverTools(
         .string()
         .optional()
         .describe("API 코드. 지정 시 해당 API의 요청인자·출력 필드 상세 반환"),
-      page_size: z.number().optional().describe(`결과 수 (기본: ${DEFAULT_LIMIT}, 최대: ${MAX_LIMIT})`),
+      page_size: pageSizeParam(`결과 수 (기본: ${DEFAULT_LIMIT}, 최대: ${MAX_LIMIT})`),
     },
     async (params) => {
       try {

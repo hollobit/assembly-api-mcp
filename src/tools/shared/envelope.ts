@@ -4,7 +4,7 @@
  *   { status, ...도구 결과, returned?, notice?, hint?, next?, truncated? }
  *
  * status는 "조회했더니 없음"(NOT_FOUND)과 "조회하지 못함"(오류 코드),
- * "일부만 받음"(LIMITED)을 구분한다. 모델이 없다고 단정하면 안 되는 경우를 알리기 위해서다.
+ * "일부만 받음"(LIMITED), "응답이 길어 이 쪽의 일부만 담음"(TRUNCATED)을 구분한다. 모델이 없다고 단정하면 안 되는 경우를 알리기 위해서다.
  */
 
 import { API_KEY_GUIDE, KEYLESS_ROW_LIMIT } from "../../config.js";
@@ -16,6 +16,12 @@ export interface Hints {
   readonly next?: readonly string[];
   /** 결과가 없을 때 조건을 바꾸는 방법 */
   readonly notFound?: string;
+  /**
+   * 이 응답의 items는 page/page_size로 이어받을 수 있는 목록이 아니다
+   * (여러 조회를 합쳤거나, 받은 뒤 걸렀거나, 호출자가 원시 인자로 쪽을 넘겼다).
+   * 응답을 줄여도 쪽 번호를 안내하지 않는다.
+   */
+  readonly noPaging?: boolean;
 }
 
 export interface EnvelopeContext {
@@ -24,6 +30,8 @@ export interface EnvelopeContext {
   readonly truncated?: boolean;
   readonly hints?: Hints;
   readonly maxChars?: number;
+  /** 호출자가 요청한 쪽 번호·크기. 응답을 줄였을 때 이어받을 위치를 계산하는 데 쓴다. */
+  readonly paging?: { readonly page?: number; readonly pageSize?: number };
 }
 
 /** 응답 최대 길이(문자). 넘으면 가장 큰 목록부터 줄인다. */
@@ -159,6 +167,74 @@ export function shrinkToFit(payload: Payload, maxChars: number = MAX_RESPONSE_CH
   };
 }
 
+/** 다시 받기 안내 접두어 (줄인 쪽을 더 작은 크기로 처음부터 받아야 할 때) */
+const REFETCH_PREFIX = "같은 범위 다시 받기";
+
+/**
+ * 목록을 kept건으로 줄인 뒤 이어받을 위치를 계산한다.
+ * 쪽 번호만 그대로 두면 뒤쪽 절반이 빠지므로, 줄어든 크기에 맞는 쪽 번호를 새로 준다.
+ * 딱 나누어떨어지지 않으면 같은 범위를 더 작은 크기로 처음부터 다시 받게 한다.
+ */
+export function resumeAfterCut(
+  page: number,
+  pageSize: number,
+  kept: number,
+): { readonly pageSize: number; readonly page: number; readonly refetch: boolean } {
+  const start = (page - 1) * pageSize;
+  if (start % kept === 0) return { pageSize: kept, page: start / kept + 2, refetch: false };
+  let size = kept;
+  while (start % size !== 0) size -= 1;
+  return { pageSize: size, page: start / size + 1, refetch: true };
+}
+
+/** 줄어든 items에 맞는 이어받기 안내. 더 받을 것이 없으면 undefined. */
+function resumeLine(
+  paging: EnvelopeContext["paging"],
+  kept: number,
+  cut: number,
+  total: number | undefined,
+): string | undefined {
+  const page = paging?.page ?? 1;
+  // 크기를 주지 않은 1쪽 요청은 줄이기 전 건수가 곧 쪽 크기다
+  const pageSize = paging?.pageSize ?? (page === 1 ? kept + cut : undefined);
+  if (pageSize === undefined || kept < 1) return undefined;
+  const resume = resumeAfterCut(page, pageSize, kept);
+  if (!resume.refetch && total !== undefined && total <= (page - 1) * pageSize + kept) return undefined;
+  const prefix = resume.refetch ? REFETCH_PREFIX : NEXT_PAGE_PREFIX;
+  return `${prefix}: page_size=${String(resume.pageSize)}, page=${String(resume.page)}`;
+}
+
+/**
+ * items를 줄인 응답은 "이 쪽을 다 봤다"가 아니다.
+ * 원래의 다음 쪽 안내(page+1)를 지우고, 줄어든 크기에 맞는 위치로 바꾼다.
+ */
+function repairPaging(shrunk: Payload, context: EnvelopeContext): Payload {
+  const truncated = shrunk.truncated as { omitted: Record<string, number>; message: string } | undefined;
+  const cut = truncated?.omitted.items;
+  if (!truncated || cut === undefined || !Array.isArray(shrunk.items)) return shrunk;
+
+  const total = typeof shrunk.total === "number" ? shrunk.total : undefined;
+  const pageable = !context.keyless && context.paging !== undefined && context.hints?.noPaging !== true;
+  const line = pageable ? resumeLine(context.paging, shrunk.items.length, cut, total) : undefined;
+  const kept = Array.isArray(shrunk.next)
+    ? (shrunk.next as readonly unknown[]).filter((l) => typeof l !== "string" || !l.startsWith(NEXT_PAGE_PREFIX))
+    : [];
+  const next = line ? [...kept, line] : kept;
+  const { next: _oldNext, ...rest } = shrunk;
+  return {
+    ...rest,
+    // 성공 응답이지만 이 쪽의 일부만 담겼다는 것을 상태로도 드러낸다
+    ...(rest.status === "OK" ? { status: "TRUNCATED" } : {}),
+    ...(next.length > 0 ? { next } : {}),
+    truncated: {
+      ...truncated,
+      message: line
+        ? `응답이 길어 이 쪽에서 ${String(cut)}건을 뺐습니다. 빠진 항목은 next의 "${line}"로 이어 받으세요. page만 1 올리면 건너뜁니다.`
+        : `응답이 길어 이 쪽에서 ${String(cut)}건을 뺐습니다. page_size를 줄여 처음부터 다시 조회하세요.`,
+    },
+  };
+}
+
 /** 성공 결과에 status·안내·다음 단계를 붙인다. */
 export function wrapSuccess(payload: Payload, context: EnvelopeContext): Payload {
   const { notice: ownNotice, hint: ownHint, status: ownStatus, ...body } = payload;
@@ -188,7 +264,7 @@ export function wrapSuccess(payload: Payload, context: EnvelopeContext): Payload
     ...(hint ? { hint } : {}),
     ...(next && next.length > 0 ? { next } : {}),
   };
-  return shrinkToFit(wrapped, context.maxChars);
+  return repairPaging(shrinkToFit(wrapped, context.maxChars), context);
 }
 
 /** 오류 결과({error, code, …})를 봉투 형식으로 바꾼다. */

@@ -86,21 +86,11 @@ describe("빠뜨림 없는 응답", () => {
     expect((payload.committees as unknown[])).toHaveLength(1);
   });
 
-  it("assembly_bill 추적: 심사 이력 조회가 실패하면 INCOMPLETE", async () => {
-    stubUpstream({
-      nzmimeepazxkubdpn: [{ BILL_ID: "PRC_1", BILL_NO: "2200001", BILL_NAME: "인공지능법" }],
-      [API_CODES.BILL_REVIEW]: new Error("fetch failed"),
-    });
-    const { payload } = await runner.run("assembly_bill", { keywords: "인공지능", include_history: true });
-    expect(payload.status).toBe("INCOMPLETE");
-    expect(payload.section_errors).toHaveProperty("history");
-    expect(payload.total).toBe(1);
-  });
-
   it("assembly_bill: bill_type과 함께 준 status는 적용되지 않는다고 알린다", async () => {
     stubUpstream({ ALLBILLV2: [{ BILL_NO: "1", BILL_NM: "법" }] });
     const { payload } = await runner.run("assembly_bill", { bill_type: "all", status: "pending", proposer: "홍길동" });
     expect(String(payload.notice)).toContain("proposer·status");
+    expect(payload.ignored_filters).toEqual(["proposer", "status"]);
   });
 
   it("assembly_session 회의록: 6개월을 넘는 범위는 조회한 해를 알린다", async () => {

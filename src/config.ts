@@ -38,6 +38,8 @@ export interface CacheConfig {
   readonly ttlStatic: number;
   /** 동적 데이터 TTL (초) */
   readonly ttlDynamic: number;
+  /** 의안 1건 조회(BILL_ID·BILL_NO 지정) TTL (초). 심사 중인 의안은 자주 바뀌어 짧게 둔다. 생략 시 300 */
+  readonly ttlBill?: number;
 }
 
 export interface ApiResponseConfig {
@@ -199,6 +201,7 @@ export function loadConfig(transport?: Transport): AppConfig {
       enabled: envBoolOrDefault("CACHE_ENABLED", true),
       ttlStatic: envIntOrDefault("CACHE_TTL_STATIC", 86400),
       ttlDynamic: envIntOrDefault("CACHE_TTL_DYNAMIC", 3600),
+      ttlBill: envIntOrDefault("CACHE_TTL_BILL", 300),
     },
     apiResponse: {
       defaultType: envOrDefault("DEFAULT_RESPONSE_TYPE", "json") as ResponseType,

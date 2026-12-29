@@ -60,7 +60,7 @@ https://assembly-api-mcp.fly.dev/mcp
 | 설정 | 방법 | 설명 |
 |---|---|---|
 | 인증키 (선택) | 헤더 `apikey: KEY` (권장) 또는 `?key=KEY` | 없으면 운영자의 공용 키로 조회 (아래). 헤더는 `x-api-key`, `Authorization: Bearer KEY`도 됩니다 |
-| 도구 구성 | `?profile=lite` (기본) 또는 `?profile=full` | Lite 6개 / Full 11개 |
+| 도구 구성 | `?profile=lite` 또는 `?profile=full` | Lite 6개 / Full 11개. 이 공개 서버는 생략하면 Full 11개입니다(직접 띄운 서버의 기본은 Lite) |
 | 국민참여입법센터 OC (선택) | `?lawmakingOc=OC` | `assembly_org type="lawmaking"`에 필요 |
 
 이 공개 서버는 키를 보내지 않아도 전체 결과를 돌려줍니다. 대신 운영자의 키를 여러 사람이 함께 쓰므로 호출 한도도 공유하며, `RATE_LIMITED`가 나올 수 있습니다. 무료로 발급받은 본인 키를 쓰는 것을 권장합니다.
@@ -109,6 +109,14 @@ node dist/index.js setup --local     # 이 폴더의 빌드를 클라이언트�
 ## 업데이트 내역
 
 > **전체 변경사항:** [CHANGELOG](docs/CHANGELOG.md) | **이전 버전에서 올리기:** [MIGRATION.md](MIGRATION.md)
+
+### v1.1.3 — 추적 모드 정확성, 제안이유 조회 (2026-12-29)
+
+- 키워드 추적(`keywords` + `include_history`)이 다른 의안의 심사 이력을 붙이던 문제와, 소관위 회의가 빈 항목으로 나오던 문제를 고쳤습니다. 의안번호로 확정한 그 의안의 처리 경과만 붙입니다.
+- 긴 응답을 줄였을 때 `next`가 다음 쪽을 건너뛰던 문제를 고쳤습니다. 줄인 응답은 `status: "TRUNCATED"`이고 이어 받을 `page_size`·`page`를 알려 줍니다.
+- 제안이유 및 주요내용을 조회합니다: `assembly_bill(bill_id=…, include_summary=true)`, `bill_detail(fields=["summary"])`.
+- 추적 모드가 `bill_type`을 받고, 같은 의안을 다시 볼 때 5분간 캐시를 씁니다. 추적의 부가 조회는 동시에 보냅니다.
+- 추적 모드 응답의 `histories`·`committee_meetings`·`bill_meetings` 모양이 바뀌었습니다. 자세한 내용은 [CHANGELOG](docs/CHANGELOG.md).
 
 ### v1.1.2 — 브라우저 클라이언트 접속 (2026-12-29)
 
@@ -324,7 +332,7 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills?keywo
 | `assembly_bill` | 법안 검색(`bill_name` 또는 `keyword`), 상세·심사경과(`bill_id`에 의안ID나 의안번호), 여러 주제 추적(`keywords`), 통계(`mode="stats"`, 세부는 `stats_detail=true`). 기본 검색은 의원 발의 법률안만 찾음. 위원회 대안은 `bill_type="alternative"`, 정부 제출안은 `"government"`, 모두는 `"all"` |
 | `assembly_session` | `type="schedule"` 일정(기본: 오늘부터 2주, 최대 6개월), `"meeting"` 회의록(`date_from`~`date_to`로 기간, `conf_id`로 상세), `"vote"` 표결(`keyword`로 의안명 검색, `bill_id`를 주면 찬반 집계·정당별 집계·반대/기권/불참 명단) |
 | `assembly_org` | `type="committee"` 위원회, `"petition"` 청원, `"legislation_notice"` 국회 입법예고, `"press"` 보도자료, `"lawmaking"` 국민참여입법센터 |
-| `discover_apis` | 내장 카탈로그(281개 API)를 키워드로 검색. `api_code`를 주면 인자와 출력 필드까지 |
+| `discover_apis` | 내장 카탈로그(283개: 공식 목록 281개 + 보충 2개)를 키워드로 검색. `api_code`를 주면 인자와 출력 필드까지 |
 | `query_assembly` | API 코드로 직접 호출. 필수 인자가 빠지면 이름·설명·예시를 알려 줌 |
 
 ### Full 프로필 (11개)
@@ -333,7 +341,7 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills?keywo
 
 | 도구 | 설명 |
 |------|------|
-| `bill_detail` | 법안 1건의 기본정보·심사경과·제안자·회의·회의록·표결·예결산 심사를 한 번에. `fields`로 골라 조회 |
+| `bill_detail` | 법안 1건의 기본정보·심사경과·제안자·회의·회의록·표결·예결산 심사를 한 번에. `fields`로 골라 조회 (`summary`를 넣으면 제안이유 및 주요내용) |
 | `committee_detail` | 위원회 현황, 위원 명단(`committee_name`, `include_members=true`), 개정대상 법률, 자료실 |
 | `petition_detail` | 청원 목록·검색(`status`, `keyword`), 상세(`petition_id`에 청원ID나 청원번호), 통계(`mode="stats"`) |
 | `research_data` | 연구자료 제목 검색. `source`: `library`, `research`, `budget`, `publications`, `future`, `all`(기본) |
@@ -350,13 +358,14 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills?keywo
 | `notice` | 체험 모드이거나 일부만 받았을 때의 안내 |
 | `hint` | 결과가 없거나 오류일 때 무엇을 바꾸면 되는지 |
 | `next` | 이어서 쓸 만한 호출 예시 |
-| `truncated` | 응답이 약 40,000자를 넘어 일부를 뺐을 때, 뺀 건수 |
+| `truncated` | 응답이 약 40,000자를 넘어 일부를 뺐을 때, 뺀 건수와 이어 받는 방법 |
 
 | `status` | 뜻 |
 |------|------|
 | `OK` | 조회 성공 |
 | `NOT_FOUND` | 조회했지만 조건에 맞는 자료가 없음 |
 | `LIMITED` | 체험 모드라 일부(호출당 5건)만 받음 |
+| `TRUNCATED` | 응답이 길어 이번 쪽의 일부만 실림. `next`의 `page_size`·`page`로 이어 받음. `page`만 1 올리면 건너뜀 |
 | `INCOMPLETE` | 일부 조회가 실패함. 실패한 항목은 `section_errors`나 해당 항목의 `error`에 표시. 받은 내용이 전부가 아닐 수 있고, 비어 있어도 자료가 없다는 뜻이 아님 |
 | `AUTH_ERROR`, `MISSING_KEY`, `MISSING_PARAMETER`, `INVALID_PARAMETER`, `UNKNOWN_API`, `RATE_LIMITED`, `UPSTREAM_ERROR`, `REQUEST_TIMEOUT`, `NETWORK_ERROR`, `UNKNOWN` | 조회하지 못함. `error`와 `hint`에 원인과 해결 방법. 예전 클라이언트를 위해 같은 값이 `code`에도 들어감 |
 
@@ -656,6 +665,7 @@ Claude Desktop을 **완전히 종료** (macOS: Cmd+Q, 트레이 아이콘까지 
 응답의 `status`와 `hint`를 먼저 확인하세요.
 
 - `NOT_FOUND` — 조회는 됐지만 조건에 맞는 자료가 없습니다. `hint`대로 검색어를 줄이거나 대수(`age`)·기간을 바꿉니다. 대수를 생략하면 현재(22대) 국회입니다.
+- `TRUNCATED` — 응답이 길어 이번 쪽의 일부만 실렸습니다. `next`에 나온 `page_size`·`page`로 이어 받습니다.
 - `INCOMPLETE` — 일부 조회가 실패했습니다. 실패한 항목(`section_errors` 등)을 확인하고 다시 조회합니다.
 - `AUTH_ERROR` — 인증키가 유효하지 않습니다. 키를 고치거나, 지우고 체험 모드로 쓰세요.
 - `MISSING_KEY` — 국민참여입법센터 OC(`LAWMKING_OC`)나 국회예산정책처 키(`NABO_API_KEY`)가 없습니다. 해당 자료를 쓸 때만 필요합니다.
