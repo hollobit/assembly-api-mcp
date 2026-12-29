@@ -14,6 +14,7 @@ import { createApiClient, type ApiClient } from "../../api/client.js";
 import { API_CODES } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
 import {
+  assertBillAge,
   resolveBill,
   fetchProposers,
   formatBillCore,
@@ -65,7 +66,7 @@ export function registerBillDetailTool(
         .array(z.enum(ALL_FIELDS))
         .optional()
         .describe("조회 항목 (기본: summary를 뺀 전체). detail, lifecycle, proposers, meetings, minutes, vote, budget, summary(제안이유 및 주요내용 — 조문 전문은 아님)"),
-      age: z.number().optional().describe("대수 (생략 시 의안번호에서 자동 판별)"),
+      age: z.number().optional().describe("대수. 생략을 권장(의안에서 자동 판별). 의안의 실제 대수와 다르면 INVALID_PARAMETER"),
       page_size: pageSizeParam("제안자·회의 목록 최대 건수 (기본: 100, 최대: 100)"),
     },
     async (params) => {
@@ -81,7 +82,9 @@ export function registerBillDetailTool(
         }
 
         const pSize = Math.min(params.page_size ?? 100, config.apiResponse.maxPageSize);
-        const age = params.age ?? bill.age;
+        // 의안의 실제 대수와 다른 age는 표결을 빈 결과로 만들므로 받지 않는다
+        assertBillAge(bill, params.age);
+        const age = bill.ageKnown ? bill.age : params.age ?? bill.age;
         const selected = normalizeFields(params.fields);
         const response = await buildResponse(api, bill, selected, age, pSize);
 
@@ -214,14 +217,15 @@ async function fetchVote(
   api: ApiClient,
   billId: string,
   age: number,
-): Promise<Record<string, unknown> | undefined> {
+): Promise<Record<string, unknown> | null> {
   const result = await api.fetchOpenAssembly(API_CODES.VOTE_BY_BILL, {
     AGE: age,
     BILL_ID: billId,
     pSize: 1,
   });
   const row: Row | undefined = result.rows[0];
-  if (!row) return undefined;
+  // 본회의 표결 기록이 없는 의안(계류 중, 위원회에서 끝남)은 null로 알린다. 조회 실패는 error로 구분된다.
+  if (!row) return null;
   return {
     표결일: row.PROC_DT ?? null,
     결과: row.PROC_RESULT_CD ?? null,

@@ -110,6 +110,13 @@ node dist/index.js setup --local     # 이 폴더의 빌드를 클라이언트�
 
 > **전체 변경사항:** [CHANGELOG](docs/CHANGELOG.md) | **이전 버전에서 올리기:** [MIGRATION.md](MIGRATION.md)
 
+### v1.1.5 — 대수 검증, 체험 모드 쪽 넘기기 (2026-12-29)
+
+- 지난 대수(`age=21`)와 `status="pending"`을 함께 주면 22대 계류안이 `OK`로 오던 문제를 고쳤습니다. 계류 의안은 현재 대수만 조회할 수 있어 `INVALID_PARAMETER`로 거절합니다.
+- 의안의 실제 대수와 다른 `age`를 주면 표결이 빠진 채 `OK`로 오던 문제를 고쳤습니다(`bill_detail`, `assembly_session`의 의안별 표결). `age`는 생략하면 의안에서 자동으로 읽습니다.
+- 체험 모드에서 2쪽·3쪽이 1쪽과 같은 5건을 주던 문제를 고쳤습니다. 앞 5건 안에서 쪽을 나눠 주고, 그 밖은 빈 목록과 안내로 답합니다.
+- `assembly_bill(strict=true)`: 적용할 수 없는 조건이 있으면 조회하지 않고 거절합니다.
+
 ### v1.1.4 — 다음 쪽 안내와 조회 범위 표시 (2026-12-29)
 
 - `query_assembly`의 `params`에 `pIndex`·`pSize`를 넣었을 때 `next`가 엉뚱한 쪽을 가리키던 문제를 고쳤습니다. `page`·`page_size`와 같은 값으로 다루고, 0·음수·소수는 거절합니다.

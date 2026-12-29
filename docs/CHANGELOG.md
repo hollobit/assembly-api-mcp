@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.5] - 2026-12-29
+
+1.1.4 공개 배포본 검토에서 나온, 정상(`OK`)처럼 보이지만 틀린 응답 세 가지를 막았습니다. 도구 이름은 그대로이고 `assembly_bill`에 `strict` 인자가 하나 늘었습니다.
+
+### Fixed
+
+- **지난 대수를 지정한 계류 검색이 현재 대수 의안을 돌려주던 문제**: `assembly_bill(age=21, status="pending", …)`이 22대 계류안 30건을 `OK`로 줬습니다. 계류 의안 API는 현재 대수의 자료만 갖고 있고 `AGE`를 보내도 무시합니다. 현재 대수가 아닌 `age`와 `status="pending"`을 함께 주면 `INVALID_PARAMETER`로 거절합니다(위원회를 함께 준 경우 포함). `age`를 생략하거나 현재 대수를 주면 그대로 조회합니다.
+- **의안의 대수와 다른 `age`를 주면 표결이 빠지던 문제**: 22대 의안에 `bill_detail(bill_id="2206772", fields=["vote"], age=21)`을 주면 표결이 있는데도 `vote` 없이 `OK`였습니다. 의안에서 읽은 대수와 다른 `age`는 `INVALID_PARAMETER`로 거절합니다. `assembly_session(type="vote", bill_id=…, age=…)`도 같습니다. `age`는 생략하는 것이 안전합니다.
+- **체험 모드에서 2쪽·3쪽이 1쪽과 같은 행을 주던 문제**: 인증키가 없으면 열린국회정보는 쪽 인자를 무시하고 늘 같은 앞 5건을 줍니다. 이제 그 5건 안에서 요청한 범위만 잘라 줍니다(`page_size=2`면 1쪽 2건, 2쪽 다음 2건, 3쪽 1건). 범위를 벗어난 쪽은 빈 목록과 `LIMITED`, 더 넘기지 말라는 `hint`로 답합니다. `query_assembly`를 포함한 모든 도구에 적용됩니다.
+- 복제 폴더 이름이 `assembly-api-mcp`가 아니면 설치 테스트 1건이 실패하던 문제(테스트가 폴더 이름에 기대고 있었습니다).
+
+### Added
+
+- `assembly_bill`의 `strict`: `true`면 적용할 수 없는 조건이 있을 때(응답의 `ignored_filters`에 해당) 조회하지 않고 `INVALID_PARAMETER`로 거절합니다. 예: `bill_type="all"`과 `status="pending"`. 건수를 자동으로 집계할 때 씁니다. 기본은 예전처럼 경고만 합니다.
+- `bill_detail`의 `vote`: 본회의 표결 기록이 없으면 항목을 빼지 않고 `null`로 줍니다. 조회 실패(`{ error }`, `INCOMPLETE`)와 구분됩니다.
+
+### Changed
+
+- 위 두 가지 대수 검사 때문에, 1.1.4까지 `OK`로 돌아오던 잘못된 대수 조합이 `INVALID_PARAMETER`가 됩니다.
+- `bill_detail`에서 `vote`를 요청했는데 표결 기록이 없으면 응답에 `vote: null`이 들어갑니다(예전에는 키가 없었습니다).
+
 ## [1.1.4] - 2026-12-29
 
 1.1.3 공개 배포본을 실데이터로 검토한 결과에서 나온 문제를 고쳤습니다. 잘못된 다음 쪽 안내와, 일부만 조회했는데 `OK`로 답하던 경우입니다. 도구 이름과 인자는 그대로입니다.

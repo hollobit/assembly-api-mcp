@@ -6,7 +6,7 @@
  */
 
 import { z } from "zod";
-import { AssemblyApiError } from "../../api/errors.js";
+import { invalidParameter } from "../../api/errors.js";
 
 export function pageParam(description: string = "페이지 번호 (기본: 1)") {
   return z.number().int().min(1).optional().describe(description);
@@ -18,14 +18,6 @@ export function pageSizeParam(description: string) {
 
 type Args = Readonly<Record<string, unknown>>;
 
-/**
- * 메시지에 입력값을 그대로 싣기 때문에 문구로 오류 종류를 추정하게 두면 안 된다
- * ("429", "abort" 같은 값이 요청 한도·시간 초과로 읽힌다). 종류를 직접 붙인다.
- */
-function invalidPaging(message: string): AssemblyApiError {
-  return new AssemblyApiError("INVALID_PARAM", "INVALID_PARAMETER", "", message);
-}
-
 const RAW_PAGING: Readonly<Record<string, "page" | "page_size">> = { PINDEX: "page", PSIZE: "page_size" };
 
 function positiveInteger(name: string, value: unknown): number {
@@ -33,7 +25,7 @@ function positiveInteger(name: string, value: unknown): number {
     ? value
     : typeof value === "string" && /^\d+$/.test(value.trim()) ? Number(value.trim()) : Number.NaN;
   if (!Number.isInteger(parsed) || parsed < 1) {
-    throw invalidPaging(`${name} 값이 올바르지 않습니다: 1 이상의 정수여야 합니다 (입력: ${String(value)}).`);
+    throw invalidParameter(`${name} 값이 올바르지 않습니다: 1 이상의 정수여야 합니다 (입력: ${String(value)}).`);
   }
   return parsed;
 }
@@ -58,7 +50,7 @@ export function liftRawPaging(args: Args): Args {
     const parsed = positiveInteger(`params.${name}`, value);
     const existing = lifted[target] ?? args[target];
     if (existing !== undefined && existing !== parsed) {
-      throw invalidPaging(
+      throw invalidParameter(
         `${target}와 params.${name}의 값이 서로 달라 올바르지 않습니다 (${String(existing)} ≠ ${String(parsed)}). ${target} 하나만 쓰세요.`,
       );
     }

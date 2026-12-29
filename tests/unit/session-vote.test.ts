@@ -69,11 +69,17 @@ describe("handleVote — 의안 1건", () => {
     expect(result.total).toBe(1);
   });
 
-  it("age를 지정하면 의안에서 읽은 대수보다 우선한다", async () => {
+  it("의안의 실제 대수와 다른 age는 거절한다 (표결이 빈 결과로 보이지 않게)", async () => {
     const fake = createFakeApi({ [BILL_DETAIL]: [{ BILL_ID, BILL_NO: "2203072" }], [SUMMARY]: [summaryRow] });
-    await handleVote(fake.api, { bill_id: BILL_ID, age: 21 }, LIMITS);
-    expect(fake.paramsOf(SUMMARY)[0].AGE).toBe(21);
-    expect(fake.paramsOf(MEMBER_VOTE)[0].AGE).toBe(21);
+    await expect(handleVote(fake.api, { bill_id: BILL_ID, age: 21 }, LIMITS)).rejects.toThrow("제22대 의안인데 age=21");
+    expect(fake.paramsOf(SUMMARY)).toHaveLength(0);
+  });
+
+  it("의안의 대수와 같은 age는 그대로 받는다", async () => {
+    const fake = createFakeApi({ [BILL_DETAIL]: [{ BILL_ID, BILL_NO: "2203072" }], [SUMMARY]: [summaryRow] });
+    await handleVote(fake.api, { bill_id: BILL_ID, age: 22 }, LIMITS);
+    expect(fake.paramsOf(SUMMARY)[0].AGE).toBe(22);
+    expect(fake.paramsOf(MEMBER_VOTE)[0].AGE).toBe(22);
   });
 
   it("의안번호는 먼저 의안ID로 바꾸고 대수를 번호에서 읽는다", async () => {

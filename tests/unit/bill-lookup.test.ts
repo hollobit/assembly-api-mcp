@@ -40,8 +40,15 @@ describe("resolveBill", () => {
   it("의안번호는 ALLBILL에 BILL_NO로 조회한다", async () => {
     const row = { BILL_ID: "PRC_1", BILL_NO: "2103072" };
     const fake = createFakeApi({ ALLBILL: [row] });
-    expect(await resolveBill(fake.api, " 2103072 ")).toEqual({ row, billId: "PRC_1", billNo: "2103072", age: 21 });
+    expect(await resolveBill(fake.api, " 2103072 ")).toEqual({ row, billId: "PRC_1", billNo: "2103072", age: 21, ageKnown: true });
     expect(fake.calls).toEqual([{ code: "ALLBILL", params: { BILL_NO: "2103072", pSize: 1 } }]);
+  });
+
+  it("대수는 행의 표기(ERACO)를 먼저 읽고, 알 수 없으면 현재 대수로 가정했다고 표시한다", async () => {
+    const written = createFakeApi({ BILLINFODETAIL: [{ ERACO: "제20대", BILL_NO: "2203072" }] });
+    expect(await resolveBill(written.api, "PRC_1")).toMatchObject({ age: 20, ageKnown: true });
+    const unknown = createFakeApi({ BILLINFODETAIL: [{ BILL_NM: "법률안" }] });
+    expect(await resolveBill(unknown.api, "PRC_1")).toMatchObject({ ageKnown: false });
   });
 
   it("의안ID는 BILLINFODETAIL에 BILL_ID로 조회한다", async () => {
@@ -94,7 +101,7 @@ describe("formatLifecycle / formatBillCore", () => {
       BILL_NM: "가법", BILL_KND: "법률안", PPSR: "홍길동의원 등 10인", PPSR_KIND: "의원",
       PPSL_DT: "2026-01-01", JRCMIT_NM: "법사위", JRCMIT_CMMT_DT: "2026-01-02",
     };
-    expect(formatBillCore({ row, billId: "PRC_1", billNo: "2203072", age: 22 })).toMatchObject({
+    expect(formatBillCore({ row, billId: "PRC_1", billNo: "2203072", age: 22, ageKnown: true })).toMatchObject({
       의안ID: "PRC_1", 의안번호: "2203072", 의안명: "가법", 의안종류: "법률안", 제안자: "홍길동의원 등 10인",
       제안자구분: "의원", 제안일: "2026-01-01", 대수: 22, 소관위원회: "법사위", 처리상태: "소관위 회부",
       상세링크: "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_1",
@@ -103,7 +110,7 @@ describe("formatLifecycle / formatBillCore", () => {
 
   it("ALLBILL의 다른 필드명(PPSR_NM, PPSR_KND)과 ID 없는 경우를 처리한다", () => {
     const core = formatBillCore({
-      row: { PPSR_NM: "정부", PPSR_KND: "정부", LINK_URL: "https://x.kr" }, billId: "", billNo: "", age: 22,
+      row: { PPSR_NM: "정부", PPSR_KND: "정부", LINK_URL: "https://x.kr" }, billId: "", billNo: "", age: 22, ageKnown: false,
     });
     expect(core).toMatchObject({
       의안ID: null, 의안번호: null, 제안자: "정부", 제안자구분: "정부", 상세링크: "https://x.kr",

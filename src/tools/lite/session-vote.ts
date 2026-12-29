@@ -7,7 +7,7 @@
 
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
-import { isBillNo, resolveBill } from "../shared/bill-lookup.js";
+import { isBillNo, resolveBill, assertBillAge } from "../shared/bill-lookup.js";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -89,8 +89,10 @@ async function handleBillVote(
   if (!resolved && isBillNo(billIdOrNo)) {
     return { total: 0, items: [], query: { bill_id: billIdOrNo } };
   }
+  // 실제 대수와 다른 age로 조회하면 표결이 있어도 빈 결과가 온다
+  if (resolved) assertBillAge(resolved, ageParam);
   const billId = resolved?.billId ?? billIdOrNo.trim();
-  const age = ageParam ?? resolved?.age ?? CURRENT_AGE;
+  const age = resolved?.ageKnown ? resolved.age : ageParam ?? resolved?.age ?? CURRENT_AGE;
 
   const [summary, members] = await Promise.all([
     api.fetchOpenAssembly(API_CODES.VOTE_BY_BILL, { AGE: age, BILL_ID: billId, pSize: 1 }),

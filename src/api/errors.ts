@@ -107,3 +107,11 @@ export function toApiError(
 export function errorKind(err: unknown): ApiErrorKind | undefined {
   return err instanceof AssemblyApiError ? err.kind : undefined;
 }
+
+/**
+ * 인자 값이 잘못됐을 때 던지는 오류.
+ * 메시지에 입력값을 싣더라도 문구 추정에 기대지 않고 INVALID_PARAMETER로 분류된다.
+ */
+export function invalidParameter(message: string): AssemblyApiError {
+  return new AssemblyApiError("INVALID_PARAM", "INVALID_PARAMETER", "", message);
+}

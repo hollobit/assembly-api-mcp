@@ -15,6 +15,7 @@ import { type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type AppConfig } from "../../config.js";
 import { createApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
+import { invalidParameter } from "../../api/errors.js";
 import { formatToolError } from "../helpers.js";
 import { resolveBill, fetchProposers, formatBillCore, formatLifecycle, isBillNo } from "../shared/bill-lookup.js";
 import { fetchBillSummary } from "../shared/bill-sections.js";
@@ -148,6 +149,7 @@ async function searchAllProposers(
   api: ReturnType<typeof createApiClient>,
   params: {
     readonly bill_type: string;
+    readonly strict?: boolean;
     readonly bill_name?: string;
     readonly proposer?: string;
     readonly status?: string;
@@ -164,6 +166,7 @@ async function searchAllProposers(
     ...(params.proposer ? ["proposer"] : []),
     ...(params.status && params.status !== "all" ? ["status"] : []),
   ];
+  assertNothingIgnored(params.strict, ignored, "bill_type 검색");
   const result = await api.fetchOpenAssembly(API_CODES.ALL_BILLS, {
     ERACO: `제${String(params.age ?? CURRENT_AGE)}대`,
     ...(params.bill_name ? { BILL_NM: params.bill_name } : {}),
@@ -184,6 +187,26 @@ async function searchAllProposers(
       }),
     }],
   };
+}
+
+/**
+ * 계류 의안 API는 현재 대수의 자료만 갖고 있고, AGE를 보내도 무시한다.
+ * 지난 대수를 지정한 요청에 현재 대수 의안을 돌려주지 않도록 미리 거절한다.
+ */
+function assertPendingAge(status: BillStatus | undefined, age: number | undefined): void {
+  if (status !== "pending" || age === undefined || age === CURRENT_AGE) return;
+  throw invalidParameter(
+    `age 값이 올바르지 않습니다: 계류 의안(status="pending")은 현재 대수(제${String(CURRENT_AGE)}대)만 조회할 수 있는데 age=${String(age)}을 주었습니다. ` +
+    `지난 대수에서 처리되지 못한 의안은 임기만료로 폐기되어 계류가 아닙니다. age를 빼거나, 그 대수의 의안은 status="processed" 또는 "all"로 찾으세요.`,
+  );
+}
+
+/** strict=true면 적용하지 못한 조건이 하나라도 있을 때 조회하지 않고 거절한다. */
+function assertNothingIgnored(strict: boolean | undefined, ignored: readonly string[], reason: string): void {
+  if (!strict || ignored.length === 0) return;
+  throw invalidParameter(
+    `조건을 모두 적용할 수 없어 올바르지 않습니다(strict=true): ${reason}에서는 ${ignored.join("·")} 조건이 적용되지 않습니다. 그 조건을 빼거나 strict를 끄세요.`,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -270,6 +293,7 @@ async function handleSearch(
     readonly page?: number;
     readonly page_size?: number;
     readonly bill_type?: string;
+    readonly strict?: boolean;
     readonly lang?: string;
   },
   maxPageSize: number,
@@ -278,6 +302,7 @@ async function handleSearch(
   if (params.bill_type) {
     return searchAllProposers(api, { ...params, bill_type: params.bill_type }, maxPageSize);
   }
+  assertPendingAge(params.status, params.age);
 
   // committee + status="pending" → 위원회 계류법률안 API (CURR_COMMITTEE 필수, 부분 일치)
   if (params.committee && params.status === "pending") {
@@ -424,6 +449,10 @@ export function registerAssemblyBillTool(
         .enum(["alternative", "government", "all"])
         .optional()
         .describe("제안자 종류: alternative(위원회 대안·위원회안), government(정부 제출), all(의원·위원장·정부 모두). 생략하면 의원 발의 법률안만 검색"),
+      strict: z
+        .boolean()
+        .optional()
+        .describe("true면 응답의 ignored_filters에 실릴 조건(bill_type 검색의 status·proposer, 추적 모드의 bill_name·committee·status·page 등)이 있을 때 조회하지 않고 INVALID_PARAMETER로 거절. 건수를 자동 집계할 때 사용 (기본: false, 경고만)"),
       keywords: z
         .string()
         .optional()
@@ -471,7 +500,9 @@ export function registerAssemblyBillTool(
               include_summary: params.include_summary,
             });
 
-          case "track":
+          case "track": {
+            const trackIgnored = ignoredInTrack(params);
+            assertNothingIgnored(params.strict, trackIgnored, "추적 모드(keywords)");
             return handleTrack(
               api,
               {
@@ -480,11 +511,12 @@ export function registerAssemblyBillTool(
                 include_history: params.include_history,
                 page_size: params.page_size,
                 bill_type: params.bill_type,
-                ignored: ignoredInTrack(params),
+                ignored: trackIgnored,
               },
               extra as ProgressSender,
               config.apiResponse.maxPageSize,
             );
+          }
 
           case "stats":
             return handleStats(api, { age: params.age, detail: params.stats_detail });
@@ -501,6 +533,7 @@ export function registerAssemblyBillTool(
                 page: params.page,
                 page_size: params.page_size,
                 bill_type: params.bill_type,
+                strict: params.strict,
                 lang: params.lang,
               },
               config.apiResponse.maxPageSize,
