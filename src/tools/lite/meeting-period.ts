@@ -99,19 +99,15 @@ function dayRange(from: string, to: string): MeetingPeriod {
 }
 
 /**
- * 본회의·위원회 회의 조회 기간.
+ * 본회의·위원회·소위원회 회의 조회 기간.
  * date_to만 주면 시작을 정할 수 없으므로 조용히 버리지 않고 거절한다.
  */
 export function meetingPeriod(params: PeriodParams, today: string = todayKst()): MeetingPeriod {
   const from = params.date_from?.trim();
   const to = params.date_to?.trim();
   if (to) assertDatePrefix("date_to", to);
+  assertHasStart(from, to);
   if (!from) {
-    if (to) {
-      throw invalidParameter(
-        `date_to(${to})만으로는 조회 기간을 정할 수 없습니다. date_from을 함께 주세요 (예: date_from="${to.slice(0, 4)}", date_to="${to}").`,
-      );
-    }
     // 날짜가 없으면: 이전 대수를 줬으면 그 대수가 시작한 해, 아니면 올해
     const startYear = params.age !== undefined ? termStartYear(params.age) : undefined;
     return { confDates: [startYear !== undefined && params.age !== CURRENT_AGE ? String(startYear) : today.slice(0, 4)] };
@@ -137,17 +133,31 @@ export function agendaQueries(
   });
 }
 
-/** 이 날짜 이전이면 시작일을 주지 않은 것이다 */
-const OPEN_START = "0000-00-00";
+/** date_to만 준 요청은 어느 회의 목록에서든 같은 말로 거절한다 (종류마다 달리 받으면 조회 범위가 말없이 달라진다). */
+function assertHasStart(from: string | undefined, to: string | undefined): void {
+  if (from || !to) return;
+  throw invalidParameter(
+    `date_to(${to})만으로는 조회 기간을 정할 수 없습니다. date_from을 함께 주세요 (예: date_from="${to.slice(0, 4)}", date_to="${to}").`,
+  );
+}
+
+/** 실제로 조회하는 기간의 첫날과 마지막 날. 접두 하나만 조회할 때는 그 접두가 가리키는 기간이다. */
+export function effectiveRange(period: MeetingPeriod): DateRange {
+  if (period.from && period.to) return { from: period.from, to: period.to };
+  const first = period.confDates[0];
+  const last = period.confDates[period.confDates.length - 1];
+  return { from: periodEdge(first, "first"), to: periodEdge(last, "last") };
+}
 
 /** 회의록 목록에 적용할 날짜 범위. date_to가 없으면 date_from이 가리키는 기간 전체다. */
 export function recordRange(params: PeriodParams): DateRange | undefined {
   const from = params.date_from?.trim();
   const to = params.date_to?.trim();
-  if (!from && !to) return undefined;
-  if (from) assertDatePrefix("date_from", from);
   if (to) assertDatePrefix("date_to", to);
-  const range = { from: from ? periodEdge(from, "first") : OPEN_START, to: periodEdge(to || from || "", "last") };
+  assertHasStart(from, to);
+  if (!from) return undefined;
+  assertDatePrefix("date_from", from);
+  const range = { from: periodEdge(from, "first"), to: periodEdge(to || from, "last") };
   if (range.from > range.to) throw invalidParameter(`date_from(${range.from})이 date_to(${range.to})보다 늦습니다.`);
   return range;
 }
@@ -161,6 +171,6 @@ export function recordAges(givenAge: number | undefined, range: DateRange | unde
   if (givenAge !== undefined) return [givenAge];
   if (!range) return [CURRENT_AGE];
   const last = ageForDate(range.to) ?? CURRENT_AGE;
-  const first = range.from === OPEN_START ? last : Math.min(ageForDate(range.from) ?? last, last);
+  const first = Math.min(ageForDate(range.from) ?? last, last);
   return Array.from({ length: last - first + 1 }, (_, i) => first + i);
 }

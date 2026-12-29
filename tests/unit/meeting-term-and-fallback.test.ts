@@ -151,7 +151,7 @@ describe("소위원회: 전용 목록이 비었을 때", () => {
     const result = await handleMeeting(fake.api, params, LIMITS);
     expect((result.items as Row[]).map((m) => [m["회의록ID"], m["출처"]])).toEqual([["N053754", "위원회 회의 목록"]]);
     expect(result.total).toBe(1);
-    expect(result.sources).toEqual({ dedicated: 0, general: 1, overlap: 0 });
+    expect(result.sources).toEqual({ dedicated_rows: 0, dedicated: 0, general: 1, overlap: 0 });
     expect(String(result.notice)).toContain("일부만 실어");
   });
 
