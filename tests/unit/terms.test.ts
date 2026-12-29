@@ -71,3 +71,12 @@ describe("meetingPeriod", () => {
     expect(meetingPeriod({ date_from: "2026-01-01", date_to: "2026-12-31" }, today).confDates).toEqual(["2026"]);
   });
 });
+
+describe("아주 긴 기간", () => {
+  it("회의 기간 계산은 목록을 키우지 않고 연도 하나로 줄인다", () => {
+    const started = Date.now();
+    const period = meetingPeriod({ date_from: "1000-01-01", date_to: "9999-12-31" }, "2026-12-29");
+    expect(period.confDates).toEqual(["1000"]);
+    expect(Date.now() - started).toBeLessThan(50);
+  });
+});
