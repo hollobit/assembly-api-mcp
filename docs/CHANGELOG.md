@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-29
+
+### Fixed
+
+- `/mcp`가 브라우저의 사전 요청(OPTIONS)에 400을 돌려주고 CORS 헤더가 없어, 브라우저에서 직접 접속하는 MCP 클라이언트가 연결하지 못하던 문제. 사전 요청에 204로 답하고 `Mcp-Session-Id`를 읽을 수 있게 노출합니다.
+
 ## [1.1.1] - 2026-12-29
 
 ### Changed

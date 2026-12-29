@@ -110,6 +110,10 @@ node dist/index.js setup --local     # 이 폴더의 빌드를 클라이언트�
 
 > **전체 변경사항:** [CHANGELOG](docs/CHANGELOG.md) | **이전 버전에서 올리기:** [MIGRATION.md](MIGRATION.md)
 
+### v1.1.2 — 브라우저 클라이언트 접속 (2026-12-29)
+
+- `/mcp`에 CORS 응답 추가: 브라우저에서 직접 접속하는 MCP 클라이언트(웹 MCP Inspector 등)도 연결됩니다
+
 ### v1.1.1 — 공개 서버 보강 (2026-12-29)
 
 - `TRUST_PROXY`는 `fly` 또는 `xff` 중 믿을 헤더 하나를 고릅니다 (`true`는 `xff`)
