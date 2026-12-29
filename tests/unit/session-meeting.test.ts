@@ -39,7 +39,7 @@ describe("handleMeeting — 상세", () => {
     const result = await handleMeeting(fake.api, { conf_id: " 50 " }, LIMITS);
     expect(fake.paramsOf("VCONFDETAIL")).toEqual([{ CONF_ID: "50" }]);
     for (const code of ["VCONFBILLLIST", "VCONFBLLLIST", "VCONFATTAPPENDIXLIST"]) {
-      expect(fake.paramsOf(code)).toEqual([{ CONF_ID: "50", pSize: 100 }]);
+      expect(fake.paramsOf(code)).toEqual([{ CONF_ID: "50", pIndex: 1, pSize: 100 }]);
     }
     expect(result).toEqual({
       total: 1,

@@ -16,7 +16,7 @@ import { type AppConfig } from "../../config.js";
 import { createApiClient } from "../../api/client.js";
 import { CURRENT_AGE } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
-import { resolveBill, assertBillAge, fetchProposers, formatBillCore, formatLifecycle, isBillNo } from "../shared/bill-lookup.js";
+import { resolveBill, assertBillAge, fetchProposers, formatBillCore, formatLifecycle, isBillNo, type ProposerSummary } from "../shared/bill-lookup.js";
 import { fetchBillSummary } from "../shared/bill-sections.js";
 import { pageParam, pageSizeParam } from "../shared/paging.js";
 import { handleTrack, type ProgressSender } from "./bill-track.js";
@@ -67,6 +67,18 @@ async function summarySection(
   }
 }
 
+/** 발의자 명단. 실패해도 상세 응답을 막지 않되, 실패를 "명단 없음"으로 감추지 않는다. */
+async function loadProposers(
+  api: ReturnType<typeof createApiClient>,
+  billId: string,
+): Promise<ProposerSummary | { readonly error: string }> {
+  try {
+    return await fetchProposers(api, billId, 100);
+  } catch (err: unknown) {
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 async function handleDetail(
   api: ReturnType<typeof createApiClient>,
   params: { readonly bill_id: string; readonly include_summary?: boolean; readonly age?: number },
@@ -75,7 +87,7 @@ async function handleDetail(
   // 의안ID를 받았으면 발의자 명단을 기본정보와 동시에 조회한다 (의안번호는 ID를 알아낸 뒤에야 가능)
   const earlyProposers = isBillNo(key)
     ? undefined
-    : fetchProposers(api, key, 100).catch(() => undefined);
+    : loadProposers(api, key);
   const bill = await resolveBill(api, key);
 
   if (!bill) {
@@ -90,9 +102,8 @@ async function handleDetail(
   // bill_detail·표결 조회와 같은 기준으로, 의안의 실제 대수와 다른 age는 거절한다
   assertBillAge(bill, params.age);
 
-  // 발의자 명단은 실패해도 상세 응답을 막지 않는다
   const [proposers, summary] = await Promise.all([
-    earlyProposers ?? (bill.billId ? fetchProposers(api, bill.billId, 100).catch(() => undefined) : undefined),
+    earlyProposers ?? (bill.billId ? loadProposers(api, bill.billId) : undefined),
     params.include_summary ? summarySection(api, bill.billNo) : undefined,
   ]);
 
@@ -100,7 +111,7 @@ async function handleDetail(
   const detail: Record<string, unknown> = {
     ...core,
     ...(summary ?? { 본문안내 }),
-    ...(proposers && proposers.total > 0
+    ...(proposers && !("error" in proposers) && proposers.total > 0
       ? {
           발의자: proposers.items.slice(0, MAX_CO_PROPOSERS).map((p) => ({
             이름: p.이름, 정당: p.정당, 대표구분: p.대표구분,
@@ -111,15 +122,17 @@ async function handleDetail(
     심사경과: formatLifecycle(bill.row),
   };
 
+  const sectionErrors = {
+    ...(typeof summary?.["제안이유_오류"] === "string" ? { summary: summary["제안이유_오류"] } : {}),
+    ...(proposers && "error" in proposers ? { proposers: proposers.error } : {}),
+  };
   return {
     content: [{
       type: "text" as const,
       text: JSON.stringify({
         total: 1,
         items: [detail],
-        ...(typeof summary?.["제안이유_오류"] === "string"
-          ? { section_errors: { summary: summary["제안이유_오류"] } }
-          : {}),
+        ...(Object.keys(sectionErrors).length > 0 ? { section_errors: sectionErrors } : {}),
       }),
     }],
   };

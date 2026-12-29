@@ -8,6 +8,7 @@
 
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
+import { invalidParameter } from "../../api/errors.js";
 import { fetchAllRows, INCOMPLETE_NOTICE } from "../shared/fetch-all.js";
 import { ageForDate, termStartYear } from "../shared/terms.js";
 import { monthPrefixes, monthSpan, todayKst } from "./session-schedule.js";
@@ -57,18 +58,20 @@ function contains(value: unknown, needle: string): boolean {
 
 interface Section {
   readonly rows: readonly Row[];
+  /** 상위 API가 알려 준 전체 건수 (이 쪽에 담긴 행 수가 아니다) */
+  readonly total: number;
   readonly error?: string;
 }
 
 /** 부가 조회는 실패해도 전체를 막지 않되, 실패 사실은 남긴다. */
-async function settle(promise: Promise<{ readonly rows: readonly Row[] }>): Promise<Section> {
+async function settle(promise: Promise<{ readonly rows: readonly Row[]; readonly totalCount?: number }>): Promise<Section> {
   return promise.then(
-    (r) => ({ rows: r.rows }),
-    (err: unknown) => ({ rows: [], error: err instanceof Error ? err.message : String(err) }),
+    (r) => ({ rows: r.rows, total: Math.max(r.totalCount ?? 0, r.rows.length) }),
+    (err: unknown) => ({ rows: [], total: 0, error: err instanceof Error ? err.message : String(err) }),
   );
 }
 
-const NO_SECTION: Section = { rows: [] };
+const NO_SECTION: Section = { rows: [], total: 0 };
 
 /** 실패한 섹션만 모아 section_errors로 만든다. 없으면 빈 객체. */
 function sectionErrors(sections: Readonly<Record<string, Section>>): Record<string, unknown> {
@@ -78,20 +81,80 @@ function sectionErrors(sections: Readonly<Record<string, Section>>): Record<stri
 
 // -- 상세 -------------------------------------------------------------------
 
-async function handleDetail(api: ApiClient, confId: string): Promise<Record<string, unknown>> {
-  const byConf = { CONF_ID: confId, pSize: 100 };
+/** 회의 1건의 하위 목록(의안·안건·부록)을 한 쪽에 받는 건수 */
+const DETAIL_SECTION_SIZE = 100;
+
+/** 하위 목록 원자료 API. 전체를 대조할 때 query_assembly로 직접 넘겨 볼 수 있게 안내에 쓴다. */
+const DETAIL_SECTION_APIS = { bills: "VCONFBILLLIST", agenda: "VCONFBLLLIST", appendix: "VCONFATTAPPENDIXLIST" } as const;
+
+interface SectionCoverage {
+  readonly total: number;
+  readonly returned: number;
+  /** 이 쪽의 첫 행이 전체에서 몇 번째인지 (1부터) */
+  readonly from: number;
+}
+
+/** 전체를 한 쪽에 다 담지 못한 하위 목록의 범위. 다 담았으면 싣지 않는다. */
+function detailCoverage(
+  sections: Readonly<Record<string, Section>>,
+  page: number,
+  size: number,
+): Readonly<Record<string, SectionCoverage>> {
+  const partial = Object.entries(sections)
+    .filter(([, s]) => s.error === undefined && s.total > s.rows.length)
+    .map(([name, s]) => [name, { total: s.total, returned: s.rows.length, from: (page - 1) * size + 1 }]);
+  return Object.fromEntries(partial);
+}
+
+/** 회의의 대수와 다른 age를 주면 거절한다 (의안 상세와 같은 기준). */
+function assertMeetingAge(row: Row, confId: string, given: number | undefined): void {
+  const actual = Number(/\d+/.exec(String(row.ERACO ?? ""))?.[0]);
+  if (given === undefined || !Number.isInteger(actual) || actual === given) return;
+  throw invalidParameter(
+    `age 값이 올바르지 않습니다: 회의록 ${confId}은 제${String(actual)}대 회의인데 age=${String(given)}을 주었습니다. conf_id로 조회할 때는 age를 빼세요.`,
+  );
+}
+
+function detailNotice(
+  confId: string,
+  coverage: Readonly<Record<string, SectionCoverage>>,
+  page: number,
+  size: number,
+): string | undefined {
+  const names = Object.keys(coverage);
+  if (names.length === 0) return undefined;
+  const label: Readonly<Record<string, string>> = { bills: "의안", agenda: "안건", appendix: "부록" };
+  const parts = names.map((n) => `${label[n] ?? n} ${String(coverage[n].total)}건 중 ${String(coverage[n].returned)}건`);
+  const hasMore = names.some((n) => page * size < coverage[n].total);
+  const apis = names.map((n) => DETAIL_SECTION_APIS[n as keyof typeof DETAIL_SECTION_APIS]).join("·");
+  return [
+    `이 회의의 하위 목록은 한 쪽에 ${String(size)}건씩 담습니다(이번 쪽: ${parts.join(", ")}, coverage 참고).`,
+    hasMore
+      ? `다음 쪽: assembly_session(type="meeting", conf_id="${confId}", page=${String(page + 1)}).`
+      : "이 쪽이 마지막입니다.",
+    `전체를 대조하려면 query_assembly(api_code="${apis}", params={"CONF_ID":"${confId}"})의 total과 모은 행 수를 비교하세요. 의안과 안건은 건수·순서가 달라 행 번호로 짝지으면 안 됩니다.`,
+  ].join(" ");
+}
+
+async function handleDetail(api: ApiClient, confId: string, params: MeetingParams, maxPageSize: number): Promise<Record<string, unknown>> {
+  const page = params.page ?? 1;
+  const size = Math.min(params.page_size ?? DETAIL_SECTION_SIZE, maxPageSize);
+  const byConf = { CONF_ID: confId, pIndex: page, pSize: size };
   const [detail, billSection, agendaSection, appendixSection] = await Promise.all([
     api.fetchOpenAssembly("VCONFDETAIL", { CONF_ID: confId }),
-    settle(api.fetchOpenAssembly("VCONFBILLLIST", byConf)),
-    settle(api.fetchOpenAssembly("VCONFBLLLIST", byConf)),
-    settle(api.fetchOpenAssembly("VCONFATTAPPENDIXLIST", byConf)),
+    settle(api.fetchOpenAssembly(DETAIL_SECTION_APIS.bills, byConf)),
+    settle(api.fetchOpenAssembly(DETAIL_SECTION_APIS.agenda, byConf)),
+    settle(api.fetchOpenAssembly(DETAIL_SECTION_APIS.appendix, byConf)),
   ]);
-  const bills = billSection.rows;
-  const agenda = agendaSection.rows;
-  const appendix = appendixSection.rows;
 
   const row = detail.rows[0];
   if (!row) return { total: 0, items: [], query: { conf_id: confId } };
+  assertMeetingAge(row, confId, params.age);
+
+  const sections = { bills: billSection, agenda: agendaSection, appendix: appendixSection };
+  const coverage = detailCoverage(sections, page, size);
+  const notice = detailNotice(confId, coverage, page, size);
+  const appendix = appendixSection.rows;
 
   return {
     total: 1,
@@ -108,10 +171,12 @@ async function handleDetail(api: ApiClient, confId: string): Promise<Record<stri
       산회: String(row.ED_PTM ?? "").trim() || null,
       회의록URL: row.DOWN_URL ?? null,
     },
-    agenda: agenda.map((r) => r.BLL_NM),
-    bills: bills.map((r) => ({ 의안ID: r.BILL_ID ?? null, 의안명: r.BILL_NM ?? null, 링크: r.LINK_URL ?? null })),
+    agenda: agendaSection.rows.map((r) => r.BLL_NM),
+    bills: billSection.rows.map((r) => ({ 의안ID: r.BILL_ID ?? null, 의안명: r.BILL_NM ?? null, 링크: r.LINK_URL ?? null })),
     ...(appendix.length > 0 ? { appendix } : {}),
-    ...sectionErrors({ bills: billSection, agenda: agendaSection, appendix: appendixSection }),
+    ...(Object.keys(coverage).length > 0 ? { coverage } : {}),
+    ...(notice ? { notice } : {}),
+    ...sectionErrors(sections),
   };
 }
 
@@ -361,7 +426,7 @@ export async function handleMeeting(
   params: MeetingParams,
   limits: Limits,
 ): Promise<Record<string, unknown>> {
-  if (params.conf_id) return handleDetail(api, params.conf_id.trim());
+  if (params.conf_id) return handleDetail(api, params.conf_id.trim(), params, limits.maxPageSize);
 
   const pageSize = Math.min(params.page_size ?? limits.defaultPageSize, limits.maxPageSize);
   const type = params.meeting_type ?? "위원회";

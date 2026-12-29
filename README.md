@@ -110,6 +110,13 @@ node dist/index.js setup --local     # 이 폴더의 빌드를 클라이언트�
 
 > **전체 변경사항:** [CHANGELOG](docs/CHANGELOG.md) | **이전 버전에서 올리기:** [MIGRATION.md](MIGRATION.md)
 
+### v1.1.8 — 회의 상세의 조회 범위, 빈 인자 (2026-12-29)
+
+- 의안이 100건을 넘는 회의의 상세(`assembly_session(conf_id=…)`)가 앞 100건만 주면서 `OK`로 오던 문제를 고쳤습니다. 전체 건수를 `coverage`로 알리고 `TRUNCATED`로 답하며, `page=2`부터 나머지를 이어 받을 수 있습니다.
+- `bill_name=""`처럼 빈 값을 함께 주면 `keyword`가 지워져 전체 목록이 나오던 문제를 고쳤습니다. 모든 도구에서 빈 문자열·공백뿐인 값은 주지 않은 인자로 다룹니다.
+- `assembly_bill(bill_id=…)`에서 발의자 명단 조회가 실패하면 `section_errors.proposers`와 `INCOMPLETE`로 알립니다.
+- 회의의 대수와 다른 `age`를 `conf_id`와 함께 주면 거절합니다. 넓힌 검색 안내에 대수를 유지합니다.
+
 ### v1.1.7 — 검색 조건이 빠지던 문제 (2026-12-29)
 
 - 처리 완료(`status="processed"`)·최근 본회의(`status="recent"`) 검색에 `committee`를 줘도 모든 위원회의 목록이 나오던 문제를 고쳤습니다. 이 두 API는 소관위를 다른 이름(`CURR_COMMITTEE`)으로 받습니다.
