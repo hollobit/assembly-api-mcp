@@ -32,23 +32,33 @@ export function readJsonBody(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      // 더 받지 않는다: 모아 둔 조각을 버리고 읽기를 멈춘다
+      req.off("data", onData);
+      req.pause();
       action();
+    };
+    const fail = (status: number, message: string): void => {
+      finish(() => {
+        chunks.length = 0;
+        reject(new BodyError(status, message));
+      });
     };
     // 본문을 천천히 흘려 보내며 연결을 붙잡는 요청을 끊는다
     const timer = setTimeout(() => {
-      finish(() => { reject(new BodyError(408, "요청 본문을 제때 받지 못했습니다.")); });
+      fail(408, "요청 본문을 제때 받지 못했습니다.");
     }, timeoutMs);
 
-    req.on("data", (chunk: Buffer) => {
+    function onData(chunk: Buffer): void {
       size += chunk.length;
       if (size > maxBytes) {
-        finish(() => { reject(new BodyError(413, "요청 본문이 너무 큽니다.")); });
+        fail(413, "요청 본문이 너무 큽니다.");
         return;
       }
       chunks.push(chunk);
-    });
+    }
+    req.on("data", onData);
     req.on("error", () => {
-      finish(() => { reject(new BodyError(400, "요청 본문을 읽지 못했습니다.")); });
+      fail(400, "요청 본문을 읽지 못했습니다.");
     });
     req.on("end", () => {
       finish(() => {

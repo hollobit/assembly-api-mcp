@@ -3,6 +3,7 @@
  */
 import { type IncomingMessage } from "node:http";
 import { describe, expect, it } from "vitest";
+import { proxyTrustFromEnv } from "../../src/config.js";
 import { clientIp } from "../../src/http/client-ip.js";
 import { createIpRateLimiter } from "../../src/http/rate-limit.js";
 import { createSessionStore } from "../../src/http/sessions.js";
@@ -13,24 +14,34 @@ function request(headers: Record<string, string | string[]>, remoteAddress?: str
 
 describe("clientIp", () => {
   it("프록시를 믿지 않으면 헤더를 무시하고 소켓 주소를 쓴다", () => {
-    expect(clientIp(request({ "x-forwarded-for": "1.2.3.4", "fly-client-ip": "5.6.7.8" }, "10.0.0.1"), false)).toBe("10.0.0.1");
+    expect(clientIp(request({ "x-forwarded-for": "1.2.3.4", "fly-client-ip": "5.6.7.8" }, "10.0.0.1"), "none")).toBe("10.0.0.1");
   });
 
-  it("프록시를 믿으면 Fly-Client-IP, 다음으로 X-Forwarded-For의 맨 오른쪽 주소", () => {
-    expect(clientIp(request({ "x-forwarded-for": "1.2.3.4, 9.9.9.9", "fly-client-ip": "5.6.7.8" }, "10.0.0.1"), true)).toBe("5.6.7.8");
-    expect(clientIp(request({ "x-forwarded-for": ["7.7.7.7", "8.8.8.8"] }, "10.0.0.1"), true)).toBe("8.8.8.8");
-    expect(clientIp(request({ "fly-client-ip": "2001:db8::1" }, "10.0.0.1"), true)).toBe("2001:db8::1");
+  it("fly: Fly-Client-IP만 읽는다", () => {
+    expect(clientIp(request({ "x-forwarded-for": "1.2.3.4", "fly-client-ip": "5.6.7.8" }, "10.0.0.1"), "fly")).toBe("5.6.7.8");
+    expect(clientIp(request({ "fly-client-ip": "2001:db8::1" }, "10.0.0.1"), "fly")).toBe("2001:db8::1");
+    expect(clientIp(request({ "x-forwarded-for": "1.2.3.4" }, "10.0.0.1"), "fly")).toBe("10.0.0.1");
   });
 
-  it("접속자가 X-Forwarded-For 앞쪽에 꾸며 넣은 주소는 쓰지 않는다", () => {
-    expect(clientIp(request({ "x-forwarded-for": "6.6.6.6, 9.9.9.9" }, "10.0.0.1"), true)).toBe("9.9.9.9");
+  it("xff: X-Forwarded-For의 맨 오른쪽 주소만 읽고, 꾸며 넣은 Fly-Client-IP는 무시한다", () => {
+    expect(clientIp(request({ "x-forwarded-for": "6.6.6.6, 9.9.9.9", "fly-client-ip": "5.6.7.8" }, "10.0.0.1"), "xff")).toBe("9.9.9.9");
+    expect(clientIp(request({ "x-forwarded-for": ["7.7.7.7", "8.8.8.8"] }, "10.0.0.1"), "xff")).toBe("8.8.8.8");
+    expect(clientIp(request({ "fly-client-ip": "5.6.7.8" }, "10.0.0.1"), "xff")).toBe("10.0.0.1");
   });
 
   it("주소 형식이 아니거나 헤더가 없으면 소켓 주소, 그것도 없으면 unknown", () => {
-    expect(clientIp(request({}, "10.0.0.1"), true)).toBe("10.0.0.1");
-    expect(clientIp(request({ "x-forwarded-for": "9".repeat(200) }, "10.0.0.1"), true)).toBe("10.0.0.1");
-    expect(clientIp(request({ "fly-client-ip": "아무말", "x-forwarded-for": "not-an-ip" }, "10.0.0.1"), true)).toBe("10.0.0.1");
-    expect(clientIp(request({}), true)).toBe("unknown");
+    expect(clientIp(request({}, "10.0.0.1"), "fly")).toBe("10.0.0.1");
+    expect(clientIp(request({ "x-forwarded-for": "9".repeat(200) }, "10.0.0.1"), "xff")).toBe("10.0.0.1");
+    expect(clientIp(request({ "fly-client-ip": "아무말" }, "10.0.0.1"), "fly")).toBe("10.0.0.1");
+    expect(clientIp(request({}), "xff")).toBe("unknown");
+  });
+
+  it("TRUST_PROXY 값 해석", () => {
+    expect(proxyTrustFromEnv("fly")).toBe("fly");
+    expect(proxyTrustFromEnv("true")).toBe("xff");
+    expect(proxyTrustFromEnv("XFF")).toBe("xff");
+    expect(proxyTrustFromEnv(undefined)).toBe("none");
+    expect(proxyTrustFromEnv("false")).toBe("none");
   });
 });
 

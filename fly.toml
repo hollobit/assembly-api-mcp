@@ -14,7 +14,7 @@ primary_region = 'nrt'
   MCP_TRANSPORT = 'http'
   NODE_ENV = 'production'
   # Fly 프록시가 넣는 Fly-Client-IP로 접속자를 구분한다 (주소별 요청 수·세션 수 제한)
-  TRUST_PROXY = 'true'
+  TRUST_PROXY = 'fly'
 
 [http_service]
   internal_port = 3000

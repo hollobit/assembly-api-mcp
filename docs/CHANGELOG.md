@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-29
+
+### Changed
+
+- `TRUST_PROXY`는 믿을 헤더 하나를 고릅니다: `fly`(Fly-Client-IP) 또는 `xff`(X-Forwarded-For의 맨 오른쪽 주소, `true`도 같은 뜻). 두 헤더를 함께 믿지 않습니다.
+- 본문 크기·시간 제한에 걸린 MCP 요청은 읽기를 멈추고 연결을 끊습니다. 서버에 헤더·요청 시간 제한을 둡니다.
+
 ## [1.1.0] - 2026-12-29
 
 1.0.0에서 남겨 둔 항목을 정리했습니다. 도구 이름과 Lite 6 / Full 11 구성은 그대로입니다.

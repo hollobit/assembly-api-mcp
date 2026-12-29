@@ -56,7 +56,7 @@ describe("loadConfig", () => {
     vi.stubEnv("MAX_SESSIONS_PER_IP", "3");
     vi.stubEnv("REQUESTS_PER_MINUTE", "0");
     expect(httpConfig(loadConfig())).toEqual({
-      ...DEFAULT_HTTP_CONFIG, shareServerKey: false, trustProxy: true, maxSessionsPerIp: 3, requestsPerMinute: 0,
+      ...DEFAULT_HTTP_CONFIG, shareServerKey: false, trustProxy: "xff", maxSessionsPerIp: 3, requestsPerMinute: 0,
     });
   });
 
