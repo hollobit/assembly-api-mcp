@@ -7,6 +7,7 @@
  */
 
 import { invalidParameter } from "../../api/errors.js";
+import { searchIgnores, selectSearchRoute } from "./bill-search.js";
 
 export type BillToolMode = "detail" | "track" | "stats" | "search";
 
@@ -25,7 +26,7 @@ const MODE_ARGS: Readonly<Record<BillToolMode, ReadonlySet<string>>> = {
  * page_size와 strict는 결과 범위를 좁히는 조건이 아니라 검사하지 않는다.
  */
 const CHECKED_ARGS: readonly string[] = [
-  "mode", "bill_id", "keywords", "bill_name", "keyword", "proposer", "committee", "status",
+  "mode", "bill_id", "keywords", "bill_name", "keyword", "proposer", "committee", "age", "status",
   "bill_type", "lang", "stats_detail", "include_history", "include_summary", "page",
 ];
 
@@ -49,12 +50,11 @@ function ignoredByCombination(mode: BillToolMode, name: string, args: Args): boo
   if (name === "mode") return args.mode !== (mode === "detail" ? undefined : mode);
   if (mode !== "search") return false;
   // keyword는 bill_name의 다른 이름이라, 둘이 다르면 bill_name만 쓰인다
-  if (name === "keyword") return isGiven("bill_name", args.bill_name) && args.bill_name !== args.keyword;
-  // 의안정보 통합 API는 제안자 이름·처리상태로 거르지 못한다
-  if (args.bill_type && (name === "proposer" || name === "status")) return true;
-  // 영문 API는 최근 본회의 처리 의안에만 있다
-  if (name === "lang") return Boolean(args.bill_type) || args.status !== "recent";
-  return false;
+  if (name === "keyword") {
+    return isGiven("bill_name", args.bill_name) ? args.bill_name !== args.keyword : searchIgnores("bill_name", args);
+  }
+  // 나머지는 고른 API(경로)의 조건표가 정한다
+  return searchIgnores(name, args);
 }
 
 /** 이 모드에서 결과에 반영되지 않는 인자 이름 목록 */
@@ -67,7 +67,10 @@ export function ignoredArgs(mode: BillToolMode, args: Args): readonly string[] {
 }
 
 function reasonOf(mode: BillToolMode, args: Args): string {
-  return mode === "search" && args.bill_type ? "bill_type 검색" : MODE_LABEL[mode];
+  if (mode !== "search") return MODE_LABEL[mode];
+  const route = selectSearchRoute(args);
+  // 처리상태별 경로는 모두 "검색 모드"로 부른다. 조건 체계가 다른 통합·영문 검색만 따로 이름을 댄다.
+  return route.key === "all" || route.key === "recentEnglish" ? route.label : MODE_LABEL.search;
 }
 
 /** strict=true면 반영하지 못한 조건이 하나라도 있을 때 조회하지 않고 거절한다. */

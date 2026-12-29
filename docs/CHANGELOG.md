@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.7] - 2026-12-29
+
+1.1.6 공개 배포본 검토에서 나온, 검색 조건이 말없이 빠지던 문제를 고쳤습니다. 모두 `assembly_bill`이며 도구와 인자 이름은 그대로입니다.
+
+### Fixed
+
+- **처리 완료·최근 본회의 검색에서 위원회 조건이 빠지던 문제**: `assembly_bill(status="processed", bill_name="소득세법", committee="교육위원회")`이 모든 위원회를 합친 87건을 `OK`로 줬습니다(`status="recent"`는 4건). 이 두 API는 소관위를 `CURR_COMMITTEE`로 받는데 기본 검색의 이름(`COMMITTEE`)을 보냈고, 열린국회정보는 모르는 인자 이름을 오류 없이 무시합니다. 이제 교육위원회는 0건(`NOT_FOUND`), 기획재정위원회는 49건·2건으로 원자료와 같습니다. 기본·계류·통합 검색의 위원회 조건은 그대로입니다.
+- **영문 검색이 의안명 조건을 반영하지 않던 문제**: `lang="en", status="recent"`에 어떤 `bill_name`을 줘도 1,485건이 나왔습니다. 영문 API는 의안명을 `BILL_NM`으로 받습니다. 이제 `Spec`은 164건, 없는 제목은 0건으로 원자료와 같습니다.
+- **영문 검색이 처리된 의안을 "계류"로 표시하던 문제**: 영문 API에는 본회의 결과 필드가 없어 기본값 "계류"가 채워졌습니다. `본회의의결일`과 `소관위원회`를 원자료 그대로 싣고 `처리상태`는 "결과 미제공"으로 둡니다. 의결일만으로 가결·부결을 짐작하지 않습니다.
+- **통계의 보조 표 조회 실패가 `OK`로 오던 문제**: 위원회별 계류 표(`pending_stats`)나 역대 통계(`historical_stats`)의 조회가 실패하면 항목이 말없이 빠졌습니다. 이제 그 항목에 `error`를 싣고 응답이 `INCOMPLETE`가 됩니다. 성공한 표는 그대로 줍니다. 정상 조회했는데 자료가 없으면 `null`과 사유를 `notice`로 남깁니다.
+
+### Changed
+
+- 검색을 `src/tools/lite/bill-search.ts`로 옮기고, 조건별로 고른 API마다 받는 조건을 표 하나(`SEARCH_ROUTES`)로 관리합니다. 상위 API에 보낼 인자와 `ignored_filters`·`strict` 검사가 같은 표를 씁니다. 표의 인자 이름이 API 명세에 있는지 테스트로 확인합니다.
+- 영문 검색에 `age`·`committee`·`proposer`를 주면 `ignored_filters`에 실리고 `strict=true`에서는 `INVALID_PARAMETER`입니다. 영문 목록은 대수를 구분하지 않습니다(예전에도 `age`는 적용되지 않았습니다).
+- 통계에서 현재 대수를 조회할 때는 역대 통계 API를 부르지 않습니다(임기가 끝난 대수만 자료가 있습니다). 지난 대수인데 행이 없으면 `historical_stats: null`입니다(예: 제21대).
+
 ## [1.1.6] - 2026-12-29
 
 1.1.5 공개 배포본 검토에서 나온 세 가지를 고쳤습니다. 모두 `assembly_bill`이며 도구와 인자 이름은 그대로입니다.

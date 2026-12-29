@@ -7,70 +7,33 @@
  * - bill_id 제공 → detail (BILL_DETAIL + BILL_PROPOSERS)
  * - keywords 제공 → track (키워드 병렬 검색 + 처리 경과, bill-track.ts)
  * - mode="stats"  → stats (통계 API 병렬 호출, bill-stats.ts)
- * - 그 외         → search (status별 API 코드 매핑)
+ * - 그 외         → search (조건별 API 선택, bill-search.ts)
  */
 
 import { z } from "zod";
 import { type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { type AppConfig } from "../../config.js";
 import { createApiClient } from "../../api/client.js";
-import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
-import { invalidParameter } from "../../api/errors.js";
+import { CURRENT_AGE } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
 import { resolveBill, assertBillAge, fetchProposers, formatBillCore, formatLifecycle, isBillNo } from "../shared/bill-lookup.js";
 import { fetchBillSummary } from "../shared/bill-sections.js";
 import { pageParam, pageSizeParam } from "../shared/paging.js";
-import { handleTrack, PROPOSER_KIND_BY_TYPE, type ProgressSender } from "./bill-track.js";
+import { handleTrack, type ProgressSender } from "./bill-track.js";
 import { registerAssemblyTool } from "../shared/register.js";
 import { type BillToolMode, ignoredArgs, assertNothingIgnored, ignoredNotice, withIgnored } from "./bill-args.js";
 import { handleStats } from "./bill-stats.js";
+import { handleSearch, type BillStatus } from "./bill-search.js";
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
-type BillStatus = "all" | "pending" | "processed" | "recent";
-
-const STATUS_API_MAP: Readonly<Record<BillStatus, string>> = {
-  all: API_CODES.MEMBER_BILLS,
-  pending: API_CODES.BILL_PENDING,
-  processed: API_CODES.BILL_PROCESSED,
-  recent: API_CODES.RECENT_PLENARY_BILLS,
-};
-
-const AGE_NOT_REQUIRED: ReadonlySet<BillStatus> = new Set(["pending"]);
-
-const DEFAULT_SEARCH_PAGE_SIZE = 20;
 const MAX_CO_PROPOSERS = 5;
 
 // ---------------------------------------------------------------------------
-// Formatters (immutable)
+// Mode detection
 // ---------------------------------------------------------------------------
-
-function formatSearchRow(
-  row: Readonly<Record<string, unknown>>,
-): Record<string, unknown> {
-  // API마다 필드명이 다르다: 발의법률안(COMMITTEE/PROC_RESULT/DETAIL_LINK),
-  // 계류·처리·최근처리(CURR_COMMITTEE/PROC_RESULT_CD/LINK_URL), 통합(PPSR_NM/JRCMIT_NM/PPSL_DT)
-  const entries: readonly (readonly [string, unknown])[] = [
-    ["의안ID", row.BILL_ID],
-    ["의안번호", row.BILL_NO],
-    ["의안명", row.BILL_NAME ?? row.BILL_NM],
-    ["의안종류", row.BILL_KND],
-    ["제안자", row.PROPOSER ?? row.PPSR_NM],
-    ["제안자구분", row.PROPOSER_KIND ?? row.PPSR_KND],
-    ["소관위원회", row.COMMITTEE ?? row.CURR_COMMITTEE ?? row.JRCMIT_NM],
-    ["제안일", row.PROPOSE_DT ?? row.PPSL_DT],
-    // 본회의 결과가 없으면 계류다. 소관위 결과는 본회의 결과와 섞지 않고 따로 싣는다.
-    ["처리상태", row.PROC_RESULT ?? row.PROC_RESULT_CD ?? row.RGS_CONF_RSLT ?? "계류"],
-    ["소관위처리결과", row.JRCMIT_PROC_RSLT],
-    ["처리일", row.PROC_DT ?? row.RGS_RSLN_DT],
-    ["대표발의자", row.RST_PROPOSER],
-    ["공동발의자", row.PUBL_PROPOSER],
-    ["상세링크", row.DETAIL_LINK ?? row.LINK_URL],
-  ];
-  return Object.fromEntries(entries.filter(([, v]) => v !== undefined && v !== null && v !== ""));
-}
 
 function detectMode(params: {
   readonly bill_id?: string;
@@ -84,91 +47,6 @@ function detectMode(params: {
   if (params.mode === "track") throw new Error('필수 인자가 빠졌습니다: keywords (예: keywords="AI,인공지능")');
   if (params.mode === "stats") return "stats";
   return "search";
-}
-
-function buildSearchQuery(
-  params: {
-    readonly bill_name?: string;
-    readonly proposer?: string;
-    readonly committee?: string;
-    readonly status?: BillStatus;
-    readonly age?: number;
-    readonly page?: number;
-    readonly page_size?: number;
-  },
-  maxPageSize: number,
-): { readonly apiCode: string; readonly queryParams: Record<string, string | number> } {
-  const status: BillStatus = params.status ?? "all";
-  const apiCode = STATUS_API_MAP[status];
-  const queryParams: Record<string, string | number> = {};
-
-  if (!AGE_NOT_REQUIRED.has(status)) {
-    queryParams.AGE = params.age ?? CURRENT_AGE;
-  }
-
-  if (params.bill_name) queryParams.BILL_NAME = params.bill_name;
-  if (params.proposer) queryParams.PROPOSER = params.proposer;
-  if (params.committee) queryParams.COMMITTEE = params.committee;
-  if (params.page) queryParams.pIndex = params.page;
-  if (params.page_size) {
-    queryParams.pSize = Math.min(params.page_size, maxPageSize);
-  }
-
-  return { apiCode, queryParams };
-}
-
-// ---------------------------------------------------------------------------
-// 의안정보 통합 검색 (제안자 종류 무관)
-// ---------------------------------------------------------------------------
-
-/**
- * 기본 검색은 의원 발의 법률안만 본다. 위원회 대안·정부 제출안까지 찾을 때는
- * 의안정보 통합 API를 쓴다. 이 API는 제안자 이름으로는 거르지 못한다.
- */
-async function searchAllProposers(
-  api: ReturnType<typeof createApiClient>,
-  params: {
-    readonly bill_type: string;
-    readonly bill_name?: string;
-    readonly proposer?: string;
-    readonly status?: string;
-    readonly committee?: string;
-    readonly age?: number;
-    readonly page?: number;
-    readonly page_size?: number;
-  },
-  maxPageSize: number,
-): Promise<{ content: { type: "text"; text: string }[] }> {
-  const kind = PROPOSER_KIND_BY_TYPE[params.bill_type];
-  const result = await api.fetchOpenAssembly(API_CODES.ALL_BILLS, {
-    ERACO: `제${String(params.age ?? CURRENT_AGE)}대`,
-    ...(params.bill_name ? { BILL_NM: params.bill_name } : {}),
-    ...(params.committee ? { JRCMIT_NM: params.committee } : {}),
-    ...(kind ? { PPSR_KND: kind } : {}),
-    pIndex: params.page ?? 1,
-    pSize: Math.min(params.page_size ?? DEFAULT_SEARCH_PAGE_SIZE, maxPageSize),
-  });
-  return {
-    content: [{
-      type: "text" as const,
-      text: JSON.stringify({
-        total: result.totalCount,
-        items: result.rows.map(formatSearchRow),
-      }),
-    }],
-  };
-}
-
-/**
- * 계류 의안 API는 현재 대수의 자료만 갖고 있고, AGE를 보내도 무시한다.
- * 지난 대수를 지정한 요청에 현재 대수 의안을 돌려주지 않도록 미리 거절한다.
- */
-function assertPendingAge(status: BillStatus | undefined, age: number | undefined): void {
-  if (status !== "pending" || age === undefined || age === CURRENT_AGE) return;
-  throw invalidParameter(
-    `age 값이 올바르지 않습니다: 계류 의안(status="pending")은 현재 대수(제${String(CURRENT_AGE)}대)만 조회할 수 있는데 age=${String(age)}을 주었습니다. ` +
-    `지난 대수에서 처리되지 못한 의안은 임기만료로 폐기되어 계류가 아닙니다. age를 빼거나, 그 대수의 의안은 status="processed" 또는 "all"로 찾으세요.`,
-  );
 }
 
 // ---------------------------------------------------------------------------
@@ -243,60 +121,6 @@ async function handleDetail(
           ? { section_errors: { summary: summary["제안이유_오류"] } }
           : {}),
       }),
-    }],
-  };
-}
-
-async function handleSearch(
-  api: ReturnType<typeof createApiClient>,
-  params: {
-    readonly bill_name?: string;
-    readonly proposer?: string;
-    readonly committee?: string;
-    readonly status?: BillStatus;
-    readonly age?: number;
-    readonly page?: number;
-    readonly page_size?: number;
-    readonly bill_type?: string;
-    readonly lang?: string;
-  },
-  maxPageSize: number,
-): Promise<{ content: { type: "text"; text: string }[] }> {
-  // bill_type → 의안정보 통합 API (위원회 대안·정부 제출안까지 포함)
-  if (params.bill_type) {
-    return searchAllProposers(api, { ...params, bill_type: params.bill_type }, maxPageSize);
-  }
-  assertPendingAge(params.status, params.age);
-
-  // committee + status="pending" → 위원회 계류법률안 API (CURR_COMMITTEE 필수, 부분 일치)
-  if (params.committee && params.status === "pending") {
-    const result = await api.fetchOpenAssembly("ndiwuqmpambgvnfsj", {
-      CURR_COMMITTEE: params.committee,
-      ...(params.bill_name ? { BILL_NAME: params.bill_name } : {}),
-      ...(params.proposer ? { PROPOSER: params.proposer } : {}),
-      pIndex: params.page ?? 1,
-      pSize: Math.min(params.page_size ?? DEFAULT_SEARCH_PAGE_SIZE, maxPageSize),
-    });
-    return {
-      content: [{
-        type: "text" as const,
-        text: JSON.stringify({ total: result.totalCount, items: result.rows.map(formatSearchRow) }),
-      }],
-    };
-  }
-
-  const { apiCode: baseApiCode, queryParams } = buildSearchQuery(params, maxPageSize);
-  // lang="en" + status="recent" → 영문 최신 처리 의안 API
-  const apiCode = (params.lang === "en" && (params.status ?? "all") === "recent")
-    ? "ENBCONFBILL"
-    : baseApiCode;
-  const result = await api.fetchOpenAssembly(apiCode, queryParams);
-  const formatted = result.rows.map(formatSearchRow);
-
-  return {
-    content: [{
-      type: "text" as const,
-      text: JSON.stringify({ total: result.totalCount, items: formatted }),
     }],
   };
 }

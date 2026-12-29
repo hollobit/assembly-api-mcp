@@ -1,7 +1,7 @@
 # MCP 도구 매핑 가이드
 
 > 도구별 인자와 동작, 응답 형식, 설계 원칙을 정리합니다.
-> 기준: v1.1.6 (2026-12-29)
+> 기준: v1.1.7 (2026-12-29)
 > 도구가 부르는 API 코드 전체는 [mcp-api.md](mcp-api.md)에 있습니다.
 
 ---
@@ -105,8 +105,8 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 | `bill_id` | 의안ID(PRC_…)나 의안번호로 상세, 제안자, 심사경과, 조회시각. `include_summary=true`면 제안이유 및 주요내용까지 |
 | `bill_type` | `alternative` 위원회 대안·위원회안, `government` 정부 제출, `all` 의원·위원장·정부 모두 |
 | `keywords="AI,인공지능"` | 여러 키워드 추적 (최대 5개). `page_size`는 키워드별 건수(기본 10). `bill_type`을 함께 줄 수 있음. `include_history=true`면 상위 5건의 처리 경과·소관위 회의·회의록 포함 |
-| `mode="stats"` | 총괄·발의주체별 통계(임기가 끝난 대수는 역대 통계 행도). `stats_detail=true`면 위원회별·의안종류별까지, 현재 대수면 위원회별 계류 표(`pending_stats`, 범위·출처·조회시각 포함)도. 지난 대수에서는 `pending_stats: null`과 사유 |
-| `lang="en"` + `status="recent"` | 영문 최신 처리 의안 |
+| `mode="stats"` | 총괄·발의주체별 통계(임기가 끝난 대수는 역대 통계 행도). `stats_detail=true`면 위원회별·의안종류별까지, 현재 대수면 위원회별 계류 표(`pending_stats`, 범위·출처·조회시각 포함)도. 지난 대수에서는 `pending_stats: null`과 사유. 계류·역대 표의 조회가 실패하면 그 항목에 `error`를 싣고 `INCOMPLETE` |
+| `lang="en"` + `status="recent"` | 영문 최신 처리 의안. 영문 의안명(`bill_name`)으로만 거르고 대수를 구분하지 않음. 행에는 `본회의의결일`이 있고 가결·부결은 제공되지 않아 `처리상태`는 "결과 미제공" |
 
 `bill_type`을 주면 의안정보 통합 API(`ALLBILLV2`)로 찾습니다.
 
@@ -121,6 +121,18 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
   | 추적 (`keywords`) | `bill_type`, `include_history`, `age` |
   | 통계 (`mode="stats"`) | `stats_detail`, `age` |
   | 검색 | `bill_name`·`keyword`, `proposer`, `committee`, `status`, `bill_type`, `age`, `page`, `lang`(`status="recent"`일 때만) |
+
+- 검색은 조건에 따라 서로 다른 API로 가고, API마다 받는 조건이 다릅니다. 표에 없는 조건은 보내지 않고 `ignored_filters`로 알립니다.
+
+  | 검색 | API | 의안명 | 제안자 | 소관위 | 대수 |
+  |---|---|---|---|---|---|
+  | 기본 (`status="all"`) | `nzmimeepazxkubdpn` | `BILL_NAME` | `PROPOSER` | `COMMITTEE` | `AGE` |
+  | 계류 (`pending`) | `nwbqublzajtcqpdae` | `BILL_NAME` | `PROPOSER` | `CURR_COMMITTEE` | 현재 대수만 |
+  | 계류 + `committee` | `ndiwuqmpambgvnfsj` | `BILL_NAME` | `PROPOSER` | `CURR_COMMITTEE` | 현재 대수만 |
+  | 처리 완료 (`processed`) | `nzpltgfqabtcpsmai` | `BILL_NAME` | `PROPOSER` | `CURR_COMMITTEE` | `AGE` |
+  | 최근 본회의 (`recent`) | `nxjuyqnxadtotdrbw` | `BILL_NAME` | `PROPOSER` | `CURR_COMMITTEE` | `AGE` |
+  | 영문 (`recent` + `lang="en"`) | `ENBCONFBILL` | `BILL_NM` | 받지 않음 | 받지 않음 | 구분하지 않음 |
+  | 통합 (`bill_type`) | `ALLBILLV2` | `BILL_NM` | 받지 않음 | `JRCMIT_NM` | `ERACO` |
 - `proposer`로는 거르지 못하며, 주면 `notice`로 알립니다. `status`도 적용되지 않습니다.
 - 결과에 `의안종류`와 `소관위처리결과`가 함께 나옵니다.
 - 1.0에서는 `bill_type="alternative"`가 법안명을 무시하고 관계없는 목록을 돌려주는 버그가 있었습니다. 1.1.0에서 고쳤습니다.
