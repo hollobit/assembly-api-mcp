@@ -101,7 +101,7 @@ describe("formatLifecycle / formatBillCore", () => {
       BILL_NM: "가법", BILL_KND: "법률안", PPSR: "홍길동의원 등 10인", PPSR_KIND: "의원",
       PPSL_DT: "2026-01-01", JRCMIT_NM: "법사위", JRCMIT_CMMT_DT: "2026-01-02",
     };
-    expect(formatBillCore({ row, billId: "PRC_1", billNo: "2203072", age: 22 })).toMatchObject({
+    expect(formatBillCore({ row, billId: "PRC_1", billNo: "2203072", age: 22, ageKnown: true })).toMatchObject({
       의안ID: "PRC_1", 의안번호: "2203072", 의안명: "가법", 의안종류: "법률안", 제안자: "홍길동의원 등 10인",
       제안자구분: "의원", 제안일: "2026-01-01", 대수: 22, 소관위원회: "법사위", 처리상태: "소관위 회부",
       상세링크: "https://likms.assembly.go.kr/bill/billDetail.do?billId=PRC_1",
@@ -110,7 +110,7 @@ describe("formatLifecycle / formatBillCore", () => {
 
   it("ALLBILL의 다른 필드명(PPSR_NM, PPSR_KND)과 ID 없는 경우를 처리한다", () => {
     const core = formatBillCore({
-      row: { PPSR_NM: "정부", PPSR_KND: "정부", LINK_URL: "https://x.kr" }, billId: "", billNo: "", age: 22,
+      row: { PPSR_NM: "정부", PPSR_KND: "정부", LINK_URL: "https://x.kr" }, billId: "", billNo: "", age: 22, ageKnown: false,
     });
     expect(core).toMatchObject({
       의안ID: null, 의안번호: null, 제안자: "정부", 제안자구분: "정부", 상세링크: "https://x.kr",
