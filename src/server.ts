@@ -15,6 +15,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { type AppConfig, hasAssemblyKey, httpConfig, overrideConfigFromParams } from "./config.js";
+import { BodyError, readJsonBody } from "./http/body.js";
 import { clientIp } from "./http/client-ip.js";
 import { createIpRateLimiter, type IpRateLimiter } from "./http/rate-limit.js";
 import { createSessionStore, type SessionStore } from "./http/sessions.js";
@@ -128,23 +129,12 @@ function route(
   const ip = clientIp(req, httpConfig(config).trustProxy);
   const decision = limiter.check(ip);
   if (!decision.allowed) {
-    sendJson(
-      res,
-      429,
-      {
-        success: false,
-        status: "RATE_LIMITED",
-        code: "RATE_LIMITED",
-        error: "요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
-        hint: `${String(decision.retryAfterSeconds)}초 뒤에 다시 호출하세요.`,
-      },
-      { "Retry-After": String(decision.retryAfterSeconds) },
-    );
+    tooManyRequests(res, decision.retryAfterSeconds);
     return;
   }
 
   if (isRest) serveRest(req, res, config);
-  else void handleMcpRequest(req, res, config, sessions, ip);
+  else void handleMcpRequest(req, res, config, sessions, limiter, ip);
 }
 
 export interface HttpApp {
@@ -213,27 +203,50 @@ async function startHttpTransport(config: AppConfig): Promise<McpServer> {
   return buildMcpServer(config);
 }
 
+/** JSON-RPC 묶음 한 번에 담을 수 있는 메시지 수 */
+const MAX_BATCH_MESSAGES = 20;
+
+function tooManyRequests(res: ServerResponse, retryAfterSeconds: number): void {
+  sendJson(
+    res,
+    429,
+    {
+      success: false,
+      status: "RATE_LIMITED",
+      code: "RATE_LIMITED",
+      error: "요청이 너무 많습니다. 잠시 후 다시 시도하세요.",
+      hint: `${String(retryAfterSeconds)}초 뒤에 다시 호출하세요.`,
+    },
+    { "Retry-After": String(retryAfterSeconds) },
+  );
+}
+
 async function openSession(
   req: IncomingMessage,
   res: ServerResponse,
   config: AppConfig,
   sessions: Sessions,
   ip: string,
+  body: unknown,
 ): Promise<void> {
-  sessions.makeRoom(ip);
-
   // 접속마다의 설정: 인증키(헤더 또는 ?key=), 프로필, 입법센터 OC
   const sessionConfig = overrideConfigFromParams(config, parseSessionParams(req));
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() });
-  await buildMcpServer(sessionConfig).connect(transport);
+  const id = randomUUID();
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => id });
 
-  // 요청을 처리하면 응답에 세션 ID가 실린다
-  await transport.handleRequest(req, res);
-
-  const id = transport.sessionId;
-  if (!id) return;
+  // 기다리기 전에 자리부터 잡는다. 나중에 넣으면 동시에 온 접속들이 모두 상한 검사를 통과한다.
   sessions.add(id, transport, ip);
   transport.onclose = () => { sessions.forget(id); };
+
+  try {
+    await buildMcpServer(sessionConfig).connect(transport);
+    await transport.handleRequest(req, res, body);
+  } catch (err: unknown) {
+    sessions.discard(id);
+    throw err;
+  }
+  // 초기화 요청이 아니었으면 세션이 만들어지지 않는다. 잡아 둔 자리를 돌려준다.
+  if (!transport.sessionId) sessions.discard(id);
 }
 
 async function handleMcpRequest(
@@ -241,23 +254,44 @@ async function handleMcpRequest(
   res: ServerResponse,
   config: AppConfig,
   sessions: Sessions,
+  limiter: IpRateLimiter,
   ip: string,
 ): Promise<void> {
   const header = req.headers["mcp-session-id"];
   const sessionId = Array.isArray(header) ? header[0] : header;
 
   try {
+    // POST는 본문을 먼저 읽는다. 묶음(배열)은 메시지 수만큼 요청 수로 센다.
+    const body = req.method === "POST" ? await readJsonBody(req) : undefined;
+    if (Array.isArray(body)) {
+      if (body.length > MAX_BATCH_MESSAGES) {
+        sendJson(res, 400, { error: `한 번에 보낼 수 있는 메시지는 ${String(MAX_BATCH_MESSAGES)}개까지입니다.` });
+        return;
+      }
+      // 요청 1건은 이미 셌으므로 나머지 메시지만 더 센다
+      const extra = body.length - 1;
+      const decision = extra > 0 ? limiter.check(ip, Date.now(), extra) : undefined;
+      if (decision && !decision.allowed) {
+        tooManyRequests(res, decision.retryAfterSeconds);
+        return;
+      }
+    }
+
     const existing = sessionId ? sessions.touch(sessionId) : undefined;
     if (existing) {
-      await existing.handleRequest(req, res);
+      await existing.handleRequest(req, res, body);
       return;
     }
     // 새 세션은 세션 ID 없이 온 POST(초기화)로만 만든다
     if (!sessionId && req.method === "POST") {
-      await openSession(req, res, config, sessions, ip);
+      await openSession(req, res, config, sessions, ip, body);
       return;
     }
   } catch (err: unknown) {
+    if (err instanceof BodyError) {
+      if (!res.headersSent) sendJson(res, err.status, { error: err.message });
+      return;
+    }
     log(`MCP 요청 처리 실패: ${err instanceof Error ? err.message : String(err)}`);
     if (!res.headersSent) sendJson(res, 500, { error: "Internal error" });
     return;

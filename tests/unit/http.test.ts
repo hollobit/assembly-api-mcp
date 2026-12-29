@@ -16,15 +16,20 @@ describe("clientIp", () => {
     expect(clientIp(request({ "x-forwarded-for": "1.2.3.4", "fly-client-ip": "5.6.7.8" }, "10.0.0.1"), false)).toBe("10.0.0.1");
   });
 
-  it("프록시를 믿으면 Fly-Client-IP, 다음으로 X-Forwarded-For의 첫 주소", () => {
+  it("프록시를 믿으면 Fly-Client-IP, 다음으로 X-Forwarded-For의 맨 오른쪽 주소", () => {
     expect(clientIp(request({ "x-forwarded-for": "1.2.3.4, 9.9.9.9", "fly-client-ip": "5.6.7.8" }, "10.0.0.1"), true)).toBe("5.6.7.8");
-    expect(clientIp(request({ "x-forwarded-for": "1.2.3.4, 9.9.9.9" }, "10.0.0.1"), true)).toBe("1.2.3.4");
-    expect(clientIp(request({ "x-forwarded-for": ["7.7.7.7", "8.8.8.8"] }, "10.0.0.1"), true)).toBe("7.7.7.7");
+    expect(clientIp(request({ "x-forwarded-for": ["7.7.7.7", "8.8.8.8"] }, "10.0.0.1"), true)).toBe("8.8.8.8");
+    expect(clientIp(request({ "fly-client-ip": "2001:db8::1" }, "10.0.0.1"), true)).toBe("2001:db8::1");
   });
 
-  it("헤더가 없거나 비정상적으로 길면 소켓 주소, 그것도 없으면 unknown", () => {
+  it("접속자가 X-Forwarded-For 앞쪽에 꾸며 넣은 주소는 쓰지 않는다", () => {
+    expect(clientIp(request({ "x-forwarded-for": "6.6.6.6, 9.9.9.9" }, "10.0.0.1"), true)).toBe("9.9.9.9");
+  });
+
+  it("주소 형식이 아니거나 헤더가 없으면 소켓 주소, 그것도 없으면 unknown", () => {
     expect(clientIp(request({}, "10.0.0.1"), true)).toBe("10.0.0.1");
     expect(clientIp(request({ "x-forwarded-for": "9".repeat(200) }, "10.0.0.1"), true)).toBe("10.0.0.1");
+    expect(clientIp(request({ "fly-client-ip": "아무말", "x-forwarded-for": "not-an-ip" }, "10.0.0.1"), true)).toBe("10.0.0.1");
     expect(clientIp(request({}), true)).toBe("unknown");
   });
 });

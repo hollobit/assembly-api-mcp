@@ -687,7 +687,7 @@ MCP_PORT=3001 npm start
 | `LOG_LEVEL` | X | `info` | 로그 레벨 |
 | `CACHE_ENABLED` | X | `true` | 캐시 활성화 |
 | `SHARE_SERVER_KEY` | X | `true` | HTTP 모드. 키를 보내지 않은 접속에 서버의 `ASSEMBLY_API_KEY`를 빌려준다. `false`면 그런 접속은 체험 모드(호출당 5건) |
-| `TRUST_PROXY` | X | `false` | HTTP 모드. `true`면 `Fly-Client-IP`, `X-Forwarded-For` 헤더로 접속자 주소를 구분 |
+| `TRUST_PROXY` | X | `false` | HTTP 모드. `true`면 `Fly-Client-IP`, 없으면 `X-Forwarded-For`의 맨 오른쪽 주소(바로 앞 프록시가 붙인 값)로 접속자를 구분 |
 | `MAX_SESSIONS` | X | `200` | HTTP 모드. 동시에 유지하는 MCP 세션 수 |
 | `MAX_SESSIONS_PER_IP` | X | `20` | HTTP 모드. 한 주소가 동시에 가질 수 있는 MCP 세션 수 |
 | `REQUESTS_PER_MINUTE` | X | `120` | HTTP 모드. 한 주소가 1분에 보낼 수 있는 요청 수. `0`이면 제한 없음 |

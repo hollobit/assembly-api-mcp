@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `assembly_bill`의 `bill_type`: `government`(정부 제출), `all`(의원·위원장·정부 모두). 기본 검색(의원 발의안) 결과에는 범위를 넓히는 호출이 `next`로 붙습니다.
 - CLI가 npm 패키지에 포함됩니다: `npx -y assembly-api-mcp cli <명령>`. `tools`, `call <도구> --인자 값`으로 MCP 도구를 같은 응답 형식으로 실행합니다. 종료 코드 0(성공)/1(조회 실패)/2(사용법 오류).
 - `npx -y assembly-api-mcp --version`.
-- 원격 서버 운영 설정: `SHARE_SERVER_KEY`, `TRUST_PROXY`, `MAX_SESSIONS`, `MAX_SESSIONS_PER_IP`, `REQUESTS_PER_MINUTE`. 주소별 요청 수 제한(기본 분당 120건, 초과 시 429와 `Retry-After`)과 주소별 세션 수 제한(기본 20)을 둡니다.
+- 원격 서버 운영 설정: `SHARE_SERVER_KEY`, `TRUST_PROXY`, `MAX_SESSIONS`, `MAX_SESSIONS_PER_IP`, `REQUESTS_PER_MINUTE`. 주소별 요청 수 제한(기본 분당 120건, 초과 시 429와 `Retry-After`)과 주소별 세션 수 제한(기본 20)을 둡니다. JSON-RPC 묶음은 메시지 수만큼 세고(한 번에 20개까지), MCP 요청 본문은 1MB·10초로 제한합니다. 프록시 헤더는 IP 주소 형식일 때만 받아들입니다.
 - 서버 키를 빌려 쓰는 접속에는 instructions로 한도 공유를 알립니다.
 - `/health` 응답에 `version`.
 - OpenAPI 스펙에 400·429 응답.

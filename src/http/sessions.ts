@@ -28,7 +28,10 @@ export interface SessionStore<T extends Closable> {
   readonly touch: (id: string, now?: number) => T | undefined;
   /** 새 세션 자리를 만든다. 닫은 세션 ID 목록을 돌려준다 */
   readonly makeRoom: (ip: string) => readonly string[];
+  /** 자리를 만들고 바로 넣는다. 사이에 기다림이 없어 동시에 여러 접속이 와도 상한을 넘지 않는다 */
   readonly add: (id: string, session: T, ip: string, now?: number) => void;
+  /** 넣었던 세션을 닫고 뺀다 (초기화가 끝나지 않은 접속용) */
+  readonly discard: (id: string) => void;
   /** 보관소에서만 뺀다 (이미 닫힌 세션용) */
   readonly forget: (id: string) => void;
   /** TTL이 지난 세션을 닫는다. 닫은 세션 ID 목록을 돌려준다 */
@@ -99,7 +102,11 @@ export function createSessionStore<T extends Closable>(limits: SessionLimits): S
   return {
     touch,
     makeRoom,
-    add: (id, session, ip, now = Date.now()) => { entries.set(id, { session, ip, lastUsed: now }); },
+    add: (id, session, ip, now = Date.now()) => {
+      makeRoom(ip);
+      entries.set(id, { session, ip, lastUsed: now });
+    },
+    discard: close,
     forget: (id) => { entries.delete(id); },
     sweep,
     closeAll,

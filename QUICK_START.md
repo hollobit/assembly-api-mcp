@@ -274,7 +274,7 @@ MCP_TRANSPORT=http npm start
 | 변수 | 기본값 | 설명 |
 |---|---|---|
 | `SHARE_SERVER_KEY` | `true` | 키를 보내지 않은 접속에 서버의 `ASSEMBLY_API_KEY`를 빌려준다. `false`면 그런 접속은 체험 모드(호출당 5건) |
-| `TRUST_PROXY` | `false` | 프록시 뒤에서 운영하면 `true`. `Fly-Client-IP`, `X-Forwarded-For` 헤더로 접속자 주소를 구분 |
+| `TRUST_PROXY` | `false` | 프록시 뒤에서 운영하면 `true`. `Fly-Client-IP`, 없으면 `X-Forwarded-For`의 맨 오른쪽 주소로 접속자를 구분 |
 | `MAX_SESSIONS` | `200` | 동시에 유지하는 MCP 세션 수 |
 | `MAX_SESSIONS_PER_IP` | `20` | 한 주소가 동시에 가질 수 있는 MCP 세션 수 |
 | `REQUESTS_PER_MINUTE` | `120` | 한 주소가 1분에 보낼 수 있는 요청 수. 넘으면 HTTP 429. `0`이면 제한 없음 |

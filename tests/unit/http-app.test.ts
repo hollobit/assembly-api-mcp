@@ -153,6 +153,43 @@ describe("MCP 세션", () => {
   });
 });
 
+describe("MCP 요청 본문", () => {
+  it("JSON이 아니면 400, 너무 크면 413", async () => {
+    await start();
+    expect((await send("/mcp", { method: "POST", headers: MCP_HEADERS }, "{아님")).status).toBe(400);
+    const huge = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { pad: "x".repeat(1_100_000) } });
+    expect((await send("/mcp", { method: "POST", headers: MCP_HEADERS }, huge)).status).toBe(413);
+    expect(app?.sessionCount()).toBe(0);
+  });
+
+  it("초기화가 아닌 요청은 세션 자리를 차지하지 않는다", async () => {
+    await start();
+    await send("/mcp", { method: "POST", headers: MCP_HEADERS }, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+    expect(app?.sessionCount()).toBe(0);
+  });
+
+  it("동시에 여러 접속이 와도 주소당 세션 상한을 넘지 않는다", async () => {
+    await start({ http: { ...DEFAULT_HTTP_CONFIG, maxSessionsPerIp: 2 } });
+    await Promise.all(Array.from({ length: 8 }, () => initialize()));
+    expect(app?.sessionCount()).toBeLessThanOrEqual(2);
+  });
+
+  it("묶음은 메시지 수만큼 요청으로 세고, 너무 큰 묶음은 거절한다", async () => {
+    await start({ http: { ...DEFAULT_HTTP_CONFIG, requestsPerMinute: 5 } });
+    const sessionId = String((await initialize()).headers["mcp-session-id"]);
+    const batch = (count: number): string =>
+      JSON.stringify(Array.from({ length: count }, (_, i) => ({ jsonrpc: "2.0", id: i + 10, method: "tools/list" })));
+    const post = (body: string): Promise<Reply> =>
+      send("/mcp", { method: "POST", headers: { ...MCP_HEADERS, "mcp-session-id": sessionId } }, body);
+
+    expect((await post(batch(21))).status).toBe(400);
+    // 여기까지 요청 2건. 5개짜리 묶음은 5건으로 세어 한도(5)를 넘는다.
+    const limited = await post(batch(5));
+    expect(limited.status).toBe(429);
+    expect(limited.json()).toMatchObject({ status: "RATE_LIMITED" });
+  });
+});
+
 describe("주소별 요청 수 제한", () => {
   it("한도를 넘으면 429와 Retry-After를 돌려주고, /health는 세지 않는다", async () => {
     stubUpstream();

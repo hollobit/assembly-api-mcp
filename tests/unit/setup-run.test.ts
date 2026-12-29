@@ -28,11 +28,15 @@ describe("runSetup --yes", () => {
       return true;
     });
     process.exitCode = undefined;
+    // 실행 환경의 키나 실제 네트워크에 기대지 않는다 (CI는 ASSEMBLY_API_KEY를 넣어 둔다)
+    vi.stubEnv("ASSEMBLY_API_KEY", "");
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("테스트에서는 네트워크를 쓰지 않는다"); }));
   });
 
   afterEach(async () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
     process.exitCode = undefined;
     await rm(home, { recursive: true, force: true });
     await rm(cwd, { recursive: true, force: true });
@@ -84,7 +88,6 @@ describe("runSetup --yes", () => {
   it("다시 실행해도 저장해 둔 키를 지우지 않는다", async () => {
     stubKeyCheck({ [VALIDATION_API]: [{ head: [] }, { row: [] }] });
     await run(["--client", "cursor", "--key", "good-key"]);
-    vi.unstubAllGlobals();
     await run(["--client", "cursor", "--profile", "full"]);
 
     const env = JSON.parse(await readFile(join(home, ".cursor/mcp.json"), "utf-8")).mcpServers["assembly-api"].env;

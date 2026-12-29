@@ -21,7 +21,8 @@ export interface RateDecision {
 }
 
 export interface IpRateLimiter {
-  readonly check: (ip: string, now?: number) => RateDecision;
+  /** 요청 cost건을 센다 (JSON-RPC 묶음은 메시지 수만큼) */
+  readonly check: (ip: string, now?: number, cost?: number) => RateDecision;
   readonly size: () => number;
 }
 
@@ -31,12 +32,15 @@ const ALLOWED: RateDecision = { allowed: true, retryAfterSeconds: 0 };
 export function createIpRateLimiter(limitPerMinute: number): IpRateLimiter {
   const windows = new Map<string, Window>();
 
-  function check(ip: string, now: number = Date.now()): RateDecision {
+  function check(ip: string, now: number = Date.now(), cost: number = 1): RateDecision {
     if (limitPerMinute <= 0) return ALLOWED;
 
     const current = windows.get(ip);
     const fresh = !current || now - current.startedAt >= WINDOW_MS;
-    const next: Window = fresh ? { startedAt: now, count: 1 } : { startedAt: current.startedAt, count: current.count + 1 };
+    const units = Math.max(1, Math.floor(cost));
+    const next: Window = fresh
+      ? { startedAt: now, count: units }
+      : { startedAt: current.startedAt, count: current.count + units };
 
     // 다시 넣어 삽입 순서를 최신으로 유지한다 (Map의 첫 항목이 가장 오래된 주소)
     windows.delete(ip);
