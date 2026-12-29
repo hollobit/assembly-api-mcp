@@ -11,7 +11,7 @@ import { createApiClient } from "../api/client.js";
 import { findCatalogEntry, requiredParams } from "../api/catalog.js";
 import { formatToolError } from "./helpers.js";
 import { registerAssemblyTool } from "./shared/register.js";
-import { pageParam, pageSizeParam } from "./shared/paging.js";
+import { liftRawPaging, pageParam, pageSizeParam } from "./shared/paging.js";
 
 // ---------------------------------------------------------------------------
 // Registration
@@ -33,6 +33,8 @@ export function registerQueryTools(
       name: "query_assembly",
       title: "국회 API 직접 호출",
       description: "API 코드로 국회 데이터를 직접 호출합니다. discover_apis로 찾은 코드를 사용하거나, 알려진 코드를 직접 입력. 전용 도구가 없는 API까지 모두 접근하는 범용 도구입니다. 필수 인자가 빠지면 무엇이 필요한지 알려줍니다.",
+      // params에 pIndex·pSize를 넣어도 page·page_size와 같은 값으로 다룬다
+      prepare: liftRawPaging,
     },
     {
       api_code: z
@@ -43,7 +45,7 @@ export function registerQueryTools(
       params: z
         .record(z.string(), z.union([z.string(), z.number()]))
         .optional()
-        .describe("API 파라미터 (예: {AGE: 22, BILL_NAME: '교육'})"),
+        .describe("API 파라미터 (예: {AGE: 22, BILL_NAME: '교육'}). 쪽은 page·page_size로 넘깁니다"),
       page: pageParam("페이지 번호 (기본: 1)"),
       page_size: pageSizeParam("페이지 크기 (기본: 20)"),
     },
@@ -83,9 +85,6 @@ export function registerQueryTools(
         }
 
         const queryParams: Record<string, string | number> = { ...given };
-        if (queryParams.pSize !== undefined) {
-          queryParams.pSize = Math.min(Number(queryParams.pSize) || config.apiResponse.defaultPageSize, config.apiResponse.maxPageSize);
-        }
 
         if (params.page !== undefined) {
           queryParams.pIndex = params.page;

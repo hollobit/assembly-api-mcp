@@ -192,16 +192,8 @@ const discoverHints: Hinter = (args, payload) => {
   };
 };
 
-/** params 안에 원시 쪽 인자(pIndex, pSize)를 직접 넣었는지 */
-function usesRawPaging(args: Args): boolean {
-  const params = args.params;
-  if (!params || typeof params !== "object") return false;
-  return Object.keys(params).some((name) => ["PINDEX", "PSIZE"].includes(name.toUpperCase()));
-}
-
 const queryHints: Hinter = (args, payload) => ({
-  // 원시 인자로 쪽을 넘기면 page·page_size 기준의 위치 계산이 맞지 않는다
-  ...(usesRawPaging(args) ? { noPaging: true } : {}),
+  // params의 pIndex·pSize는 등록 단계에서 page·page_size로 옮겨져 여기서는 한 가지 표현만 본다
   next: morePages(args, payload),
   notFound: `조건에 맞는 자료가 없습니다. discover_apis(api_code="${String(args.api_code ?? "")}")로 인자 이름과 예시 값을 확인하세요.`,
 });

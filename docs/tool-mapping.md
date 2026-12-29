@@ -1,7 +1,7 @@
 # MCP 도구 매핑 가이드
 
 > 도구별 인자와 동작, 응답 형식, 설계 원칙을 정리합니다.
-> 기준: v1.1.3 (2026-12-29)
+> 기준: v1.1.4 (2026-12-29)
 > 도구가 부르는 API 코드 전체는 [mcp-api.md](mcp-api.md)에 있습니다.
 
 ---
@@ -41,7 +41,9 @@ assembly_session(date_from="2026-12-29")    → 일정
 
 응답이 약 40,000자를 넘으면 가장 큰 목록을 줄이고 `truncated`에 뺀 건수를 남깁니다. 쪽을 넘기는 목록(`items`)을 줄였으면 `status`가 `TRUNCATED`이고, `next`가 `다음 페이지: page_size=25, page=2`처럼 남은 건수에 맞는 위치를 알려 줍니다. 딱 나누어떨어지지 않는 위치에서는 `같은 범위 다시 받기: …`로 그 쪽을 더 작은 크기로 처음부터 다시 받게 합니다.
 
-`page`와 `page_size`는 1 이상의 정수만 받습니다.
+`page`와 `page_size`는 1 이상의 정수만 받습니다. `query_assembly`의 `params`에 넣은 `pIndex`·`pSize`도 같은 규칙으로 `page`·`page_size`에 합쳐집니다.
+
+일부만 조회하거나 담은 항목이 있으면 `coverage`에 항목별 `{ total, returned }`를 싣고 `status`가 `TRUNCATED`가 됩니다. 추적 모드의 `coverage.histories`에는 처리 경과를 조회하지 않은 의안번호(`not_loaded`)가, `bill_detail`에는 `page_size`에서 끊은 `proposers`·`meetings.committee_meetings`·`meetings.law_committee_meetings`·`minutes`가 실립니다.
 
 여러 API를 함께 부르는 도구는 실패한 부분을 응답에 표시하고 나머지를 돌려줍니다. 실패를 빈 결과로 숨기지 않습니다. 일부 조회가 실패해 결과를 확정할 수 없으면 `status`가 `INCOMPLETE`입니다. 실패한 항목은 `section_errors`나 해당 항목의 `error`에 나옵니다.
 
@@ -117,7 +119,7 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 
 추적 모드(`keywords`)는 쪽을 넘기지 않습니다. 키워드마다 앞에서 `page_size`건씩 모으고, 키워드별 전체 건수를 `keyword_totals`에 싣습니다. `bill_name`·`proposer`·`committee`·`status`·`page`는 적용되지 않으며, 준 경우 `ignored_filters`와 `notice`로 알립니다.
 
-`include_history=true`의 처리 경과(`histories`)는 의안번호로 확정한 그 의안의 기록입니다. 의안 심사정보 API(`BILLJUDGE`)는 의안명·의안ID·의안번호 필터를 모두 무시하고 전체 목록을 주므로 쓰지 않습니다(1.1.2까지는 이 API 때문에 다른 의안의 이력이 붙었습니다). 요청과 다른 의안의 자료가 돌아오면 붙이지 않고 `section_errors`에 남깁니다.
+`include_history=true`의 처리 경과(`histories`)는 의안번호로 확정한 그 의안의 기록입니다. 의안 심사정보 API(`BILLJUDGE`)는 의안명·의안ID·의안번호 필터를 모두 무시하고 전체 목록을 주므로 쓰지 않습니다(1.1.2까지는 이 API 때문에 다른 의안의 이력이 붙었습니다). 요청과 다른 의안의 자료가 돌아오면 붙이지 않고 `section_errors`에 남깁니다. 처리 경과는 앞의 5건만 조회하며, 나머지 의안번호는 `coverage.histories.not_loaded`에 실립니다(심사 전이라는 뜻이 아닙니다).
 
 제안이유 및 주요내용은 `include_summary=true`(상세 모드)로 받습니다. `BPMBILLSUMMARY`를 의안번호로 조회하며, 조문 전문은 아닙니다. 요청하지 않으면 조회 방법을 `본문안내`로 돌려줍니다.
 
@@ -197,7 +199,7 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 |---|---|
 | `api_code` | 호출할 API. 목록 번호(INF_ID)를 넣어도 코드로 바꿔 호출 |
 | `params` | API 인자 (예: `{"AGE": "22"}`) |
-| `page`, `page_size` | 페이지 |
+| `page`, `page_size` | 페이지. `params`의 `pIndex`·`pSize`도 받지만 같은 값으로 합쳐지며, 서로 다르면 `INVALID_PARAMETER` |
 
 필수 인자가 빠지면 API를 부르기 전에 `MISSING_PARAMETER`와 함께 인자의 이름, 설명, 예시를 돌려줍니다.
 

@@ -10,7 +10,7 @@ import { type ApiClient, type ApiResult } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
 import { mcpLogger } from "../../api/mcp-logger.js";
 import { formatLifecycle, resolveBill } from "../shared/bill-lookup.js";
-import { fetchCommitteeMeetings, fetchMinutes } from "../shared/bill-sections.js";
+import { type BillSection, type Coverage, fetchCommitteeMeetings, fetchMinutes } from "../shared/bill-sections.js";
 
 type Row = Readonly<Record<string, unknown>>;
 
@@ -66,8 +66,8 @@ interface TrackHit {
 interface BillHistory {
   readonly billNo: string;
   readonly lifecycle: PromiseSettledResult<Record<string, unknown>>;
-  readonly meetings: PromiseSettledResult<readonly unknown[]>;
-  readonly minutes: PromiseSettledResult<readonly unknown[]>;
+  readonly meetings: PromiseSettledResult<BillSection<unknown>>;
+  readonly minutes: PromiseSettledResult<BillSection<unknown>>;
 }
 
 async function sendProgress(
@@ -195,19 +195,51 @@ function collect(
         "assembly-bill-track",
         `${label} 조회 실패 [${history.billNo}]: ${reason instanceof Error ? reason.message : String(reason)}`,
       );
-    } else if (!Array.isArray(settled.value) || settled.value.length > 0) {
+    } else if (key === "lifecycle") {
       values[history.billNo] = settled.value;
+    } else {
+      const rows = (settled.value as BillSection<unknown>).rows;
+      if (rows.length > 0) values[history.billNo] = rows;
     }
   }
   return { values, failed };
+}
+
+/** 의안별 회의 목록 가운데 일부만 담긴 것이 있으면 합계와 해당 의안번호를 알린다. */
+function sectionCoverage(
+  histories: readonly BillHistory[],
+  key: "meetings" | "minutes",
+  name: string,
+): Readonly<Record<string, Coverage & { readonly partial_bills: readonly string[] }>> {
+  const loaded = histories.flatMap((h) => {
+    const settled = h[key];
+    return settled.status === "fulfilled" ? [{ billNo: h.billNo, section: settled.value }] : [];
+  });
+  const partial = loaded.filter(({ section }) => section.total > section.rows.length);
+  if (partial.length === 0) return {};
+  return {
+    [name]: {
+      total: loaded.reduce((sum, { section }) => sum + section.total, 0),
+      returned: loaded.reduce((sum, { section }) => sum + section.rows.length, 0),
+      partial_bills: partial.map(({ billNo }) => billNo),
+    },
+  };
 }
 
 function orUndefined(values: Record<string, unknown>): Record<string, unknown> | undefined {
   return Object.keys(values).length > 0 ? values : undefined;
 }
 
-function buildNotice(params: TrackParams, pageSize: number, hasMore: boolean): string | undefined {
+function buildNotice(
+  params: TrackParams,
+  pageSize: number,
+  hasMore: boolean,
+  withoutHistory: number,
+): string | undefined {
   const parts = [
+    ...(withoutHistory > 0
+      ? [`처리 경과·회의는 앞의 ${String(TRACK_TOP_N)}건만 조회했습니다. 나머지 ${String(withoutHistory)}건(coverage.histories.not_loaded)은 심사 전이라는 뜻이 아니니 assembly_bill(bill_id=의안번호)로 따로 조회하세요.`]
+      : []),
     ...(params.ignored && params.ignored.length > 0
       ? [`추적 모드(keywords)에서는 ${params.ignored.join("·")} 조건이 적용되지 않습니다. 이 조건으로 찾으려면 keywords 없이 bill_name으로 검색하세요.`]
       : []),
@@ -242,19 +274,22 @@ export async function handleTrack(
 
   // 통합 API(bill_type 지정) 행에는 처리 경과가 들어 있어 다시 조회할 필요가 없다
   const carriesLifecycle = params.bill_type !== undefined;
+  // 체험 모드처럼 상위 API가 요청보다 많이 주는 경우에도 키워드별 상한을 지킨다
+  const kept = searchResults.map((r) => r.rows.slice(0, pageSize));
   const hits = deduplicate(
-    searchResults.flatMap((r) =>
-      r.rows.map((row) => ({ bill: extractBillSummary(row), ...(carriesLifecycle ? { lifecycleRow: row } : {}) })),
+    kept.flatMap((rows) =>
+      rows.map((row) => ({ bill: extractBillSummary(row), ...(carriesLifecycle ? { lifecycleRow: row } : {}) })),
     ),
   );
   const keywordTotals = Object.fromEntries(keywordList.map((k, i) => [k, searchResults[i].totalCount]));
-  const hasMore = searchResults.some((r) => r.totalCount > r.rows.length);
+  const hasMore = searchResults.some((r, i) => r.totalCount > kept[i].length);
 
   await sendProgress(extra, 2, totalSteps, `법안 ${String(hits.length)}건 발견`);
 
   const histories = includeHistory
     ? await Promise.all(hits.slice(0, TRACK_TOP_N).map((hit) => loadHistory(api, hit)))
     : [];
+  const notLoaded = includeHistory ? hits.slice(TRACK_TOP_N).map((hit) => hit.bill.billNo) : [];
   if (includeHistory) await sendProgress(extra, totalSteps, totalSteps, "법안 추적 완료");
 
   const lifecycle = collect(histories, "lifecycle", "처리 경과");
@@ -265,7 +300,14 @@ export async function handleTrack(
       .filter(([, count]) => count > 0)
       .map(([section, count]) => [section, `${String(count)}건의 조회가 실패했습니다.`]),
   );
-  const notice = buildNotice(params, pageSize, hasMore);
+  const coverage = {
+    ...(notLoaded.length > 0
+      ? { histories: { total: hits.length, returned: histories.length, not_loaded: notLoaded } }
+      : {}),
+    ...sectionCoverage(histories, "meetings", "committee_meetings"),
+    ...sectionCoverage(histories, "minutes", "bill_meetings"),
+  };
+  const notice = buildNotice(params, pageSize, hasMore, notLoaded.length);
 
   return {
     content: [{
@@ -279,6 +321,7 @@ export async function handleTrack(
         histories: orUndefined(lifecycle.values),
         committee_meetings: orUndefined(meetings.values),
         bill_meetings: orUndefined(minutes.values),
+        ...(Object.keys(coverage).length > 0 ? { coverage } : {}),
         ...(params.ignored && params.ignored.length > 0 ? { ignored_filters: params.ignored } : {}),
         ...(Object.keys(sectionErrors).length > 0 ? { section_errors: sectionErrors } : {}),
         ...(notice ? { notice } : {}),

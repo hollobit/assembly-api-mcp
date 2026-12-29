@@ -97,7 +97,7 @@ node dist/index.js setup --local     # 이 폴더의 빌드를 클라이언트�
 ## 주요 기능
 
 - **도구 6개(Lite) / 11개(Full)** — 의원·법안·회의·기관 단위로 묶은 통합 도구 ([활용 사례 100선](USECASE.md))
-- **국회 API 281개 전부 접근** — 내장 카탈로그에서 `discover_apis`로 찾아 `query_assembly`로 호출. 필수 인자가 빠지면 무엇이 필요한지 알려 줍니다. 국민참여입법센터 8개·NABO 3개 API도 함께 제공
+- **국회 API 281개 전부 접근** — 내장 카탈로그(공식 목록 281개 + 목록에 없지만 호출되는 2개 = 283개)에서 `discover_apis`로 찾아 `query_assembly`로 호출. 필수 인자가 빠지면 무엇이 필요한지 알려 줍니다. 국민참여입법센터 8개·NABO 3개 API도 함께 제공
 - **믿을 수 있는 응답** — 모든 응답에 `status`가 붙습니다. "없음"(`NOT_FOUND`), "일부만 받음"(`LIMITED`), "조회 실패"(오류 코드)를 구분하고, 다음에 무엇을 부를지 `next`로 알려 줍니다
 - **편한 입력** — 약칭(민주당, 법사위), 의안번호(2223695), 여러 날짜 표기(오늘, 이번주, 20261229)를 그대로 받습니다
 - **표결 분석** — 의안별 찬반 집계와 의원별·정당별 표결
@@ -109,6 +109,14 @@ node dist/index.js setup --local     # 이 폴더의 빌드를 클라이언트�
 ## 업데이트 내역
 
 > **전체 변경사항:** [CHANGELOG](docs/CHANGELOG.md) | **이전 버전에서 올리기:** [MIGRATION.md](MIGRATION.md)
+
+### v1.1.4 — 다음 쪽 안내와 조회 범위 표시 (2026-12-29)
+
+- `query_assembly`의 `params`에 `pIndex`·`pSize`를 넣었을 때 `next`가 엉뚱한 쪽을 가리키던 문제를 고쳤습니다. `page`·`page_size`와 같은 값으로 다루고, 0·음수·소수는 거절합니다.
+- 0건인데 `OK`로 답하던 추적 모드와 `bill_type` 검색이 `NOT_FOUND`로 답합니다.
+- 일부만 조회한 항목을 `coverage`(전체 건수와 담은 건수)로 알리고 `status`를 `TRUNCATED`로 줍니다. 추적 모드에서 처리 경과를 조회하지 않은 의안번호, `bill_detail`에서 `page_size`로 끊은 회의·회의록이 해당합니다.
+- 체험 모드 추적이 `page_size`보다 많이 담던 문제를 고쳤습니다.
+- 원격 서버가 세션이 쌓이면 메모리 부족으로 재시작되던 문제를 고쳤습니다. 세션당 메모리가 약 3.4MB에서 0.26MB로 줄었습니다.
 
 ### v1.1.3 — 추적 모드 정확성, 제안이유 조회 (2026-12-29)
 
@@ -365,7 +373,7 @@ curl -H "apikey: YOUR_API_KEY" "https://assembly-api-mcp.fly.dev/api/bills?keywo
 | `OK` | 조회 성공 |
 | `NOT_FOUND` | 조회했지만 조건에 맞는 자료가 없음 |
 | `LIMITED` | 체험 모드라 일부(호출당 5건)만 받음 |
-| `TRUNCATED` | 응답이 길어 이번 쪽의 일부만 실림. `next`의 `page_size`·`page`로 이어 받음. `page`만 1 올리면 건너뜀 |
+| `TRUNCATED` | 일부만 실림. 응답이 길어 줄였으면 `next`의 `page_size`·`page`로 이어 받음(`page`만 1 올리면 건너뜀). 조회 범위를 끊었으면 `coverage`에 전체 건수와 담은 건수 |
 | `INCOMPLETE` | 일부 조회가 실패함. 실패한 항목은 `section_errors`나 해당 항목의 `error`에 표시. 받은 내용이 전부가 아닐 수 있고, 비어 있어도 자료가 없다는 뜻이 아님 |
 | `AUTH_ERROR`, `MISSING_KEY`, `MISSING_PARAMETER`, `INVALID_PARAMETER`, `UNKNOWN_API`, `RATE_LIMITED`, `UPSTREAM_ERROR`, `REQUEST_TIMEOUT`, `NETWORK_ERROR`, `UNKNOWN` | 조회하지 못함. `error`와 `hint`에 원인과 해결 방법. 예전 클라이언트를 위해 같은 값이 `code`에도 들어감 |
 
@@ -665,7 +673,7 @@ Claude Desktop을 **완전히 종료** (macOS: Cmd+Q, 트레이 아이콘까지 
 응답의 `status`와 `hint`를 먼저 확인하세요.
 
 - `NOT_FOUND` — 조회는 됐지만 조건에 맞는 자료가 없습니다. `hint`대로 검색어를 줄이거나 대수(`age`)·기간을 바꿉니다. 대수를 생략하면 현재(22대) 국회입니다.
-- `TRUNCATED` — 응답이 길어 이번 쪽의 일부만 실렸습니다. `next`에 나온 `page_size`·`page`로 이어 받습니다.
+- `TRUNCATED` — 일부만 실렸습니다. 응답이 길어 줄였으면 `next`에 나온 `page_size`·`page`로 이어 받고, 조회 범위를 끊었으면 `coverage`의 전체 건수(`total`)와 담은 건수(`returned`)를 확인합니다.
 - `INCOMPLETE` — 일부 조회가 실패했습니다. 실패한 항목(`section_errors` 등)을 확인하고 다시 조회합니다.
 - `AUTH_ERROR` — 인증키가 유효하지 않습니다. 키를 고치거나, 지우고 체험 모드로 쓰세요.
 - `MISSING_KEY` — 국민참여입법센터 OC(`LAWMKING_OC`)나 국회예산정책처 키(`NABO_API_KEY`)가 없습니다. 해당 자료를 쓸 때만 필요합니다.

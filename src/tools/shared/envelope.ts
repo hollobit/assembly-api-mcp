@@ -4,7 +4,7 @@
  *   { status, ...도구 결과, returned?, notice?, hint?, next?, truncated? }
  *
  * status는 "조회했더니 없음"(NOT_FOUND)과 "조회하지 못함"(오류 코드),
- * "일부만 받음"(LIMITED), "응답이 길어 이 쪽의 일부만 담음"(TRUNCATED)을 구분한다. 모델이 없다고 단정하면 안 되는 경우를 알리기 위해서다.
+ * "일부만 받음"(LIMITED), "응답이 길거나 조회 범위를 끊어 일부만 담음"(TRUNCATED)을 구분한다. 모델이 없다고 단정하면 안 되는 경우를 알리기 위해서다.
  */
 
 import { API_KEY_GUIDE, KEYLESS_ROW_LIMIT } from "../../config.js";
@@ -78,7 +78,22 @@ function isEmpty(payload: Payload): boolean {
 const META_KEYS: ReadonlySet<string> = new Set([
   "mode", "type", "category", "status", "scope", "age", "lang", "keyword", "source",
   "period", "query", "notice", "bill_id", "petition_id", "page", "size", "api", "name",
+  // 입력을 되돌려 주거나 조회 과정을 설명하는 값은 결과가 아니다
+  "keywords", "keyword_totals", "ignored_filters", "fields", "coverage",
 ]);
+
+/** 도구가 coverage로 "전체 total건 중 returned건만 담았다"고 알린 항목이 있는지 */
+function hasPartialCoverage(payload: Payload): boolean {
+  const coverage = payload.coverage;
+  if (!coverage || typeof coverage !== "object" || Array.isArray(coverage)) return false;
+  return Object.values(coverage).some((entry) => {
+    const { total, returned } = (entry ?? {}) as { total?: unknown; returned?: unknown };
+    return typeof total === "number" && typeof returned === "number" && returned < total;
+  });
+}
+
+const COVERAGE_HINT =
+  "일부 항목만 조회했습니다. coverage의 total(전체)과 returned(담은 건수)를 확인하세요. 담기지 않은 것을 없다고 읽으면 안 됩니다.";
 
 /** 일부 조회가 실패했는지: 섹션에 error가 있거나 section_errors가 비어 있지 않다. */
 function hasFailedSection(payload: Payload): boolean {
@@ -235,6 +250,26 @@ function repairPaging(shrunk: Payload, context: EnvelopeContext): Payload {
   };
 }
 
+/**
+ * 길이 때문에 목록을 더 줄였으면 coverage의 returned도 실제 남은 건수로 맞춘다.
+ * (줄인 목록의 경로는 "minutes", "meetings.committee_meetings", "proposers.items" 꼴이다.)
+ */
+function syncCoverage(shrunk: Payload): Payload {
+  const omitted = (shrunk.truncated as { omitted?: Record<string, number> } | undefined)?.omitted;
+  const coverage = shrunk.coverage;
+  if (!omitted || !coverage || typeof coverage !== "object" || Array.isArray(coverage)) return shrunk;
+  const synced = Object.fromEntries(
+    Object.entries(coverage as Record<string, unknown>).map(([key, entry]) => {
+      const cut = omitted[key] ?? omitted[`${key}.items`];
+      const returned = (entry as { returned?: unknown } | null)?.returned;
+      return cut !== undefined && typeof returned === "number"
+        ? [key, { ...(entry as object), returned: Math.max(0, returned - cut) }]
+        : [key, entry];
+    }),
+  );
+  return { ...shrunk, coverage: synced };
+}
+
 /** 성공 결과에 status·안내·다음 단계를 붙인다. */
 export function wrapSuccess(payload: Payload, context: EnvelopeContext): Payload {
   const { notice: ownNotice, hint: ownHint, status: ownStatus, ...body } = payload;
@@ -245,11 +280,12 @@ export function wrapSuccess(payload: Payload, context: EnvelopeContext): Payload
     && (context.truncated === true || (total !== undefined && returned !== undefined && returned < total));
   const failed = hasFailedSection(payload);
   // 실패한 조회가 있으면 "없음"·"성공"이 아니라 "확인 못 함", 일부만 받았으면 "없음"이라 단정하지 않는다
-  const status = failed ? "INCOMPLETE" : partial ? "LIMITED" : empty ? "NOT_FOUND" : "OK";
+  const covered = hasPartialCoverage(payload);
+  const status = failed ? "INCOMPLETE" : partial ? "LIMITED" : empty ? "NOT_FOUND" : covered ? "TRUNCATED" : "OK";
 
   const notice = joinNotices(ownNotice, context.keyless ? KEYLESS_NOTICE : undefined);
   const emptyHint = failed ? INCOMPLETE_HINT : partial ? LIMITED_EMPTY_HINT : context.hints?.notFound;
-  const hint = empty ? joinNotices(ownHint, emptyHint) : joinNotices(ownHint, failed ? INCOMPLETE_HINT : undefined);
+  const hint = empty ? joinNotices(ownHint, emptyHint) : joinNotices(ownHint, failed ? INCOMPLETE_HINT : undefined, covered ? COVERAGE_HINT : undefined);
   // 체험 모드는 페이지를 넘길 수 없으므로 다음 페이지 안내를 뺀다
   const nextAll = empty ? undefined : context.hints?.next;
   const next = context.keyless ? nextAll?.filter((line) => !line.startsWith(NEXT_PAGE_PREFIX)) : nextAll;
@@ -264,7 +300,7 @@ export function wrapSuccess(payload: Payload, context: EnvelopeContext): Payload
     ...(hint ? { hint } : {}),
     ...(next && next.length > 0 ? { next } : {}),
   };
-  return repairPaging(shrinkToFit(wrapped, context.maxChars), context);
+  return repairPaging(syncCoverage(shrinkToFit(wrapped, context.maxChars)), context);
 }
 
 /** 오류 결과({error, code, …})를 봉투 형식으로 바꾼다. */

@@ -38,7 +38,7 @@ description: Use this skill when the user asks about the Korean National Assembl
 | `OK` | 조회 성공 | `total`이 전체 건수, `returned`가 이번에 받은 건수 |
 | `NOT_FOUND` | 조건에 맞는 자료가 없음 | `hint`대로 조건을 바꿔 한 번 더 찾아본 뒤 없다고 답한다 |
 | `LIMITED` | 인증키 없는 체험 모드라 5건만 받음 | 일부만 본 것임을 밝힌다. 전체라고 말하지 않는다 |
-| `TRUNCATED` | 응답이 길어 이번 쪽의 일부만 실림 | `next`의 `page_size`·`page`로 이어 받는다. `page`만 올리면 건너뛴다 |
+| `TRUNCATED` | 일부만 실림 (응답이 길어 줄였거나 조회 범위를 끊음) | `next`의 `page_size`·`page`로 이어 받는다. `page`만 올리면 건너뛴다. `coverage`가 있으면 `total`과 `returned`를 보고, 담기지 않은 것을 없다고 답하지 않는다 |
 | `INCOMPLETE` | 일부 조회가 실패함 | 없다고 답하지 않는다. 다시 조회하거나 확인하지 못했다고 전한다 |
 | 그 밖의 값 (`UPSTREAM_ERROR`, `REQUEST_TIMEOUT`, `RATE_LIMITED` 등) | 조회하지 못함 | 자료가 없다는 뜻이 아니다. `hint`를 따르고, 안 되면 확인하지 못했다고 전한다 |
 
