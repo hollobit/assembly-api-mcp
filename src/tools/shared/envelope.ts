@@ -195,41 +195,49 @@ export function shrinkToFit(payload: Payload, maxChars: number = MAX_RESPONSE_CH
   };
 }
 
-/** 다시 받기 안내 접두어 (줄인 쪽을 더 작은 크기로 처음부터 받아야 할 때) */
-export const REFETCH_PREFIX = "같은 범위 다시 받기";
-
 /**
- * 목록을 kept건으로 줄인 뒤 이어받을 위치를 계산한다.
- * 쪽 번호만 그대로 두면 뒤쪽 절반이 빠지므로, 줄어든 크기에 맞는 쪽 번호를 새로 준다.
- * 딱 나누어떨어지지 않으면 같은 범위를 더 작은 크기로 처음부터 다시 받게 한다.
+ * 목록을 줄인 뒤 이어받을 위치를 계산한다.
+ *
+ * 쪽은 (쪽 번호, 쪽 크기)로만 가리킬 수 있어, 다음 행의 위치가 새 쪽 크기로 나누어떨어져야 한다.
+ * 남은 건수를 그대로 두고 맞는 크기를 찾으면 없을 때가 있고, 그때 같은 범위를 처음부터 다시 받게 하면
+ * 이 응답과 다음 응답에 같은 행이 실린다(받은 것을 버려야 한다는 것을 자동 수집기는 알 수 없다).
+ * 그래서 순서를 뒤집는다: 다음 위치를 나누는 크기가 나오도록 남길 건수(keep)를 조금 더 줄인다.
+ * 이어 받는 응답은 늘 이 응답의 다음 행부터 시작한다. keep은 fit의 절반보다 많다.
  */
 export function resumeAfterCut(
   page: number,
   pageSize: number,
-  kept: number,
-): { readonly pageSize: number; readonly page: number; readonly refetch: boolean } {
+  fit: number,
+): { readonly keep: number; readonly pageSize: number; readonly page: number } {
   const start = (page - 1) * pageSize;
-  if (start % kept === 0) return { pageSize: kept, page: start / kept + 2, refetch: false };
-  let size = kept;
-  while (start % size !== 0) size -= 1;
-  return { pageSize: size, page: start / size + 1, refetch: true };
+  for (let size = fit; size > 1; size -= 1) {
+    const keep = fit - ((start + fit) % size);
+    if (keep >= size) return { keep, pageSize: size, page: (start + keep) / size + 1 };
+  }
+  return { keep: fit, pageSize: 1, page: start + fit + 1 };
 }
 
-/** 줄어든 items에 맞는 이어받기 안내. 더 받을 것이 없으면 undefined. */
-function resumeLine(
+interface Resume {
+  /** 이 쪽에 남길 건수 (길이에 맞춰 줄인 것보다 적을 수 있다) */
+  readonly keep: number;
+  /** 이어받기 안내. 더 받을 것이 없으면 없다 */
+  readonly line?: string;
+}
+
+/** 줄어든 items에 맞는 이어받기 위치. 쪽으로 이어받을 수 없으면 undefined. */
+function resumeOf(
   paging: EnvelopeContext["paging"],
-  kept: number,
+  fit: number,
   cut: number,
   total: number | undefined,
-): string | undefined {
+): Resume | undefined {
   const page = paging?.page ?? 1;
   // 크기를 주지 않은 1쪽 요청은 줄이기 전 건수가 곧 쪽 크기다
-  const pageSize = paging?.pageSize ?? (page === 1 ? kept + cut : undefined);
-  if (pageSize === undefined || kept < 1) return undefined;
-  const resume = resumeAfterCut(page, pageSize, kept);
-  if (!resume.refetch && total !== undefined && total <= (page - 1) * pageSize + kept) return undefined;
-  const prefix = resume.refetch ? REFETCH_PREFIX : NEXT_PAGE_PREFIX;
-  return `${prefix}: page_size=${String(resume.pageSize)}, page=${String(resume.page)}`;
+  const pageSize = paging?.pageSize ?? (page === 1 ? fit + cut : undefined);
+  if (pageSize === undefined || fit < 1) return undefined;
+  const resume = resumeAfterCut(page, pageSize, fit);
+  if (total !== undefined && total <= (page - 1) * pageSize + resume.keep) return { keep: resume.keep };
+  return { keep: resume.keep, line: `${NEXT_PAGE_PREFIX}: page_size=${String(resume.pageSize)}, page=${String(resume.page)}` };
 }
 
 /**
@@ -238,12 +246,16 @@ function resumeLine(
  */
 function repairPaging(shrunk: Payload, context: EnvelopeContext): Payload {
   const truncated = shrunk.truncated as { omitted: Record<string, number>; message: string } | undefined;
-  const cut = truncated?.omitted.items;
-  if (!truncated || cut === undefined || !Array.isArray(shrunk.items)) return shrunk;
+  const fitCut = truncated?.omitted.items;
+  if (!truncated || fitCut === undefined || !Array.isArray(shrunk.items)) return shrunk;
 
   const total = typeof shrunk.total === "number" ? shrunk.total : undefined;
   const pageable = !context.keyless && context.paging !== undefined && context.hints?.noPaging !== true;
-  const line = pageable ? resumeLine(context.paging, shrunk.items.length, cut, total) : undefined;
+  const resume = pageable ? resumeOf(context.paging, shrunk.items.length, fitCut, total) : undefined;
+  const line = resume?.line;
+  // 이어받을 위치에 맞추느라 더 줄였으면 그만큼 뺀 건수에 더한다
+  const items = resume ? shrunk.items.slice(0, resume.keep) : shrunk.items;
+  const cut = fitCut + (shrunk.items.length - items.length);
   const kept = Array.isArray(shrunk.next)
     ? (shrunk.next as readonly unknown[]).filter((l) => typeof l !== "string" || !l.startsWith(NEXT_PAGE_PREFIX))
     : [];
@@ -251,13 +263,15 @@ function repairPaging(shrunk: Payload, context: EnvelopeContext): Payload {
   const { next: _oldNext, ...rest } = shrunk;
   return {
     ...rest,
+    items,
+    ...(typeof rest.returned === "number" ? { returned: items.length } : {}),
     // 성공 응답이지만 이 쪽의 일부만 담겼다는 것을 상태로도 드러낸다
     ...(rest.status === "OK" ? { status: "TRUNCATED" } : {}),
     ...(next.length > 0 ? { next } : {}),
     truncated: {
-      ...truncated,
+      omitted: { ...truncated.omitted, items: cut },
       message: line
-        ? `응답이 길어 이 쪽에서 ${String(cut)}건을 뺐습니다. 빠진 항목은 next의 "${line}"로 이어 받으세요. page만 1 올리면 건너뜁니다.`
+        ? `응답이 길어 이 쪽에서 ${String(cut)}건을 뺐습니다. 빠진 항목은 next의 "${line}"(next_args)로 이어 받으세요. 이 응답의 다음 행부터 시작하므로 그대로 이어 붙이면 됩니다. page만 1 올리면 건너뜁니다.`
         : `응답이 길어 이 쪽에서 ${String(cut)}건을 뺐습니다. page_size를 줄여 처음부터 다시 조회하세요.`,
     },
   };
@@ -323,7 +337,7 @@ export function wrapSuccess(payload: Payload, context: EnvelopeContext): Payload
     ...(hint ? { hint } : {}),
     ...(next && next.length > 0 ? { next } : {}),
   };
-  return repairPaging(syncCoverage(shrinkToFit(wrapped, context.maxChars)), context);
+  return syncCoverage(repairPaging(shrinkToFit(wrapped, context.maxChars), context));
 }
 
 /** 오류 결과({error, code, …})를 봉투 형식으로 바꾼다. */

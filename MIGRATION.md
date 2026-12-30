@@ -24,6 +24,9 @@
 | 위원회·소위원회·본회의 항목의 `안건수`를 `keyword`와 함께 읽음 (1.1.12) | 맞은 안건 수이거나 회의 전체 안건 수 | `keyword`가 있으면 `안건수` 대신 `일치안건수`·`전체안건수`(모르면 `null`)·`일치안건`. `keyword`가 없으면 `안건수`는 그대로이고 `전체안건수`가 같은 값으로 더해짐 |
 | 국정감사의 `audit_reports`, `include_explanations`의 `explanations`를 읽음 (1.1.12) | 조건과 무관한 전체 목록의 앞 5건 (`*_total`과 함께) | 그 쪽에 실린 회의와 이어진 것만(연도·위원회 또는 회의록ID). 없으면 빈 배열. `audit_reports_total`·`explanations_total`은 없어지고 `related_scope`가 생김 |
 | `coverage.period_years`로 잘린 기간을 판단 (1.1.12) | 4개 연도 한도에서만 잘림 | 안건 행 한도로도 잘림. `coverage.period_days`와 `next_args`를 보세요 |
+| 응답이 줄었을 때 `next`의 "같은 범위 다시 받기"를 보고 그 쪽을 버림 (1.1.14) | 다음 위치가 맞지 않으면 그 쪽의 첫 행부터 다시 안내 | 그 안내는 없어짐. 늘 "다음 페이지"이고 받은 응답을 그대로 이어 붙임. 줄어든 쪽은 전보다 몇 건 덜 담길 수 있음 |
+| `next_period_args`나 회의 상세 `next_args`에 옵션을 직접 다시 넣음 (1.1.14) | `include_explanations`·`age` 등이 빠져 있음 | 이번에 쓴 인자가 모두 들어 있음. 다시 넣지 않아도 됨 |
+| `audit_reports=[]`를 "결과보고서 없음"으로 읽음 (1.1.14) | 구분할 방법 없음 | `related_scope.audit_reports.unmatched`가 있으면 이름으로 잇지 못한 것. `same_year_committees`에서 바뀐 위원회 이름을 확인 |
 | 회의 목록의 첫 응답 `next_args`로 다음 기간을 조회 (1.1.13) | `next_args`는 늘 다음 기간 | `next_args`는 지금 실행할 한 단계: 다음 쪽이 남았으면 다음 쪽(`next_page_args`), 아니면 다음 기간(`next_period_args`). 쪽을 직접 넘긴다면 마지막 쪽 뒤에 `next_period_args`를 쓰고, 아니면 `next_args`만 따라가세요 |
 | 위원회·본회의·소위원회 목록이나 `conf_id` 상세에 `include_explanations=true`를 줌 (1.1.13) | 무시(`ignored_filters`에 표시) | `explanations`와 `related_scope`가 붙음 (없으면 빈 배열) |
 | 소위원회 회의 조회에 `date_from`을 줌 (1.1.10) | 전용 목록만 (일부 회의) | 위원회 회의 목록과 합친 결과. 항목에 `출처`가 붙고 건수가 늘어납니다 |

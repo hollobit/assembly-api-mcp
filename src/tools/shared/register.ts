@@ -31,6 +31,11 @@ export interface ToolMeta {
   readonly paged?: boolean;
   /** 핸들러와 안내 계산이 같은 값을 보도록 인자를 한 번 정리한다. 잘못된 값이면 예외를 던진다. */
   readonly prepare?: (args: Readonly<Record<string, unknown>>) => Readonly<Record<string, unknown>>;
+  /**
+   * 봉투까지 만든 응답을 마지막으로 맞춘다. 응답이 길어 목록이 줄면, 그 목록에 딸린 값(부가 자료 등)은
+   * 도구가 만들 때의 목록을 가리킨 채로 남는다. 줄어든 목록에 다시 맞출 것이 있는 도구가 준다.
+   */
+  readonly finish?: (payload: Record<string, unknown>) => Record<string, unknown>;
 }
 
 interface TextResult {
@@ -101,8 +106,9 @@ export function finalize(
   // 체험 모드의 부족분은 표본 한도 때문이므로 LIMITED로 알린다. 그 밖에는 coverage로 옮겨 TRUNCATED가 된다.
   const noted = withUnusedArgs(parsed, unused);
   const payload = keyless ? noted : withShortfalls(noted, shortfalls);
+  const finish = meta.finish ?? ((wrapped: Record<string, unknown>) => wrapped);
   return toResult(
-    withNextStep(wrapSuccess(payload, {
+    withNextStep(finish(wrapSuccess(payload, {
       keyless,
       truncated: truncated || (keyless && shortfalls.length > 0),
       hints: hintsFor(meta.name, args, payload, config.profile),
@@ -117,7 +123,7 @@ export function finalize(
             },
           }
         : {}),
-    }), args),
+    })), args),
     false,
   );
 }

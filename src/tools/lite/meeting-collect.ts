@@ -34,8 +34,9 @@ export type QueryParams = Readonly<Record<string, string | number>>;
  * 같은 API 클라이언트를 쓰되 동시에 나가는 요청 수를 묶고, 실패한 요청은 한 번 더 보낸다
  * (수십 쪽 가운데 한 쪽의 일시적인 시간 초과로 한 해의 결과가 "일부 실패"가 되지 않게).
  */
-function throttled(api: ApiClient, limit: number): ApiClient {
+function throttled(api: ApiClient, limit: number): { readonly api: ApiClient; readonly sent: () => number } {
   let active = 0;
+  let sent = 0;
   const waiting: (() => void)[] = [];
   const release = (): void => {
     active -= 1;
@@ -51,13 +52,14 @@ function throttled(api: ApiClient, limit: number): ApiClient {
   });
   const fetchOpenAssembly: ApiClient["fetchOpenAssembly"] = async (code, params) => {
     await acquire();
+    sent += 1;
     try {
       return await api.fetchOpenAssembly(code, params).catch(() => api.fetchOpenAssembly(code, params));
     } finally {
       release();
     }
   };
-  return { ...api, fetchOpenAssembly };
+  return { api: { ...api, fetchOpenAssembly }, sent: () => sent };
 }
 
 export interface Collected<Q> {
@@ -73,6 +75,8 @@ export interface PrefixCollection<Q> {
   readonly collected: readonly Collected<Q>[];
   /** 행 예산 때문에 받지 않은 첫날. 다 받았으면 없다 */
   readonly resumeFrom?: string;
+  /** 상위 API에 보낸 요청 수 */
+  readonly requests: number;
 }
 
 interface Probe<Q> {
@@ -103,17 +107,44 @@ export interface CollectOptions<Q> {
 const costOf = (first: ApiResult | undefined): number =>
   (first ? (isSampled(first) ? first.rows.length : first.totalCount) : 0);
 
-/** 접두를 한 번에 받을 수 있는 구간들로 푼다. */
-async function resolve<Q>(options: CollectOptions<Q>, prefix: string): Promise<readonly Leaf<Q>[]> {
-  const { api, apiCode, queriesFor, paramsOf, range } = options;
-  const probes = await Promise.all(queriesFor(prefix).map((query): Promise<Probe<Q>> =>
+/** 접두 하나의 조회들을 첫 쪽만 받아 전체 건수를 본다. */
+function probe<Q>(options: CollectOptions<Q>, prefix: string): Promise<readonly Probe<Q>[]> {
+  const { api, apiCode, queriesFor, paramsOf } = options;
+  return Promise.all(queriesFor(prefix).map((query): Promise<Probe<Q>> =>
     fetchFirstPage(api, apiCode, paramsOf(query)).then((first) => ({ query, first }), (error: unknown) => ({ query, error }))));
+}
+
+const leafOf = <Q>(prefix: string, probes: readonly Probe<Q>[]): Leaf<Q> =>
+  ({ prefix, probes, cost: probes.reduce((sum, p) => sum + costOf(p.first), 0) });
+
+/** 첫 쪽을 본 접두를 한 번에 받을 수 있는 구간들로 푼다. */
+async function expand<Q>(options: CollectOptions<Q>, prefix: string, probes: readonly Probe<Q>[]): Promise<readonly Leaf<Q>[]> {
   const limit = SPLIT_ABOVE[prefix.length];
   // 일부만 주는 상위 API(체험 모드)는 잘게 나눠도 더 받지 못한다. 요청만 늘어나므로 나누지 않는다.
   const tooMany = limit !== undefined && probes.some((p) => p.first && !isSampled(p.first) && p.first.totalCount > limit);
-  const children = tooMany ? childPrefixes(prefix, range) : [];
-  if (children.length === 0) return [{ prefix, probes, cost: probes.reduce((sum, p) => sum + costOf(p.first), 0) }];
-  return (await Promise.all(children.map((child) => resolve(options, child)))).flat();
+  const children = tooMany ? childPrefixes(prefix, options.range) : [];
+  if (children.length === 0) return [leafOf(prefix, probes)];
+  return (await Promise.all(children.map(async (child) => expand(options, child, await probe(options, child))))).flat();
+}
+
+/**
+ * 접두들을 구간으로 푼다. 예산을 넘긴 뒤의 접두는 풀지 않는다: 어차피 이번 응답에 담지 못하는데,
+ * 풀려면 해마다 열두 달의 첫 쪽(각 1,000행)을 받아야 한다. 풀지 않은 접두는 이어 받을 날짜를 정하는 데만 쓴다.
+ */
+async function resolveInOrder<Q>(options: CollectOptions<Q>, budget: number): Promise<readonly Leaf<Q>[]> {
+  const { prefixes } = options;
+  const top = await Promise.all(prefixes.map((prefix) => probe(options, prefix)));
+  const leaves: Leaf<Q>[] = [];
+  let spent = 0;
+  let index = 0;
+  for (; index < prefixes.length && spent <= budget; index += 1) {
+    const expanded = await expand(options, prefixes[index], top[index]);
+    leaves.push(...expanded);
+    spent += expanded.reduce((sum, leaf) => sum + leaf.cost, 0);
+  }
+  // 여기까지 왔으면 앞 구간들이 이미 예산을 넘겼다. 남은 접두는 받지 않을 구간으로 둔다
+  const beyond = prefixes.slice(index).map((prefix, i): Leaf<Q> => ({ ...leafOf(prefix, top[index + i]), cost: budget + 1 }));
+  return [...leaves, ...beyond];
 }
 
 /** 앞에서부터 예산 안에 드는 구간만 고른다. 첫 구간은 예산을 넘어도 받는다 (아무것도 못 받는 응답은 없게). */
@@ -124,9 +155,9 @@ function withinBudget<Q>(leaves: readonly Leaf<Q>[], budget: number): readonly L
 }
 
 export async function collectByPrefix<Q>(options: CollectOptions<Q>): Promise<PrefixCollection<Q>> {
-  const { apiCode, prefixes, paramsOf, budget = MAX_ROWS_PER_RESPONSE } = options;
-  const api = throttled(options.api, MAX_CONCURRENT_REQUESTS);
-  const leaves = (await Promise.all(prefixes.map((prefix) => resolve({ ...options, api }, prefix)))).flat();
+  const { apiCode, paramsOf, budget = MAX_ROWS_PER_RESPONSE } = options;
+  const { api, sent } = throttled(options.api, MAX_CONCURRENT_REQUESTS);
+  const leaves = await resolveInOrder({ ...options, api }, budget);
   const kept = withinBudget(leaves, budget);
   const collected = await Promise.all(kept.flatMap((leaf) => leaf.probes.map((probe): Promise<Collected<Q>> => {
     const { query, first, error } = probe;
@@ -135,5 +166,5 @@ export async function collectByPrefix<Q>(options: CollectOptions<Q>): Promise<Pr
       .then((result) => ({ query, result }), (failure: unknown) => ({ query, error: failure }));
   })));
   const next = leaves[kept.length];
-  return { collected, ...(next ? { resumeFrom: periodEdge(next.prefix, "first") } : {}) };
+  return { collected, requests: sent(), ...(next ? { resumeFrom: periodEdge(next.prefix, "first") } : {}) };
 }

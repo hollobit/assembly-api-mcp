@@ -13,6 +13,7 @@ import { formatToolError } from "../helpers.js";
 import { handleSchedule } from "./session-schedule.js";
 import { handleVote } from "./session-vote.js";
 import { handleMeeting } from "./session-meeting.js";
+import { trimRelatedToItems } from "./meeting-related.js";
 import { registerAssemblyTool } from "../shared/register.js";
 import { pageParam, pageSizeParam } from "../shared/paging.js";
 
@@ -40,6 +41,8 @@ export function registerAssemblySessionTool(server: McpServer, config: AppConfig
       name: "assembly_session",
       title: "일정·회의록·표결",
       description: "국회 일정·회의록·표결을 조회합니다. type=schedule로 일정, meeting으로 회의록, vote로 표결. 자동 감지 가능.",
+      // 응답이 길어 회의 목록이 줄면 부가 자료도 남은 회의에 맞춘다
+      finish: trimRelatedToItems,
     },
     {
       type: z.enum(["schedule", "meeting", "vote"]).optional()

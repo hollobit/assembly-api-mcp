@@ -167,21 +167,30 @@ describe("계약 11 — 다음 단계는 문장형 안내와 같은 곳을 가�
     const out = withNextStep({ status: "OK", next: ["회의록 상세: …", "다음 페이지: page=4, page_size=50"], next_period_args: { date_from: "2025-01-01" } }, args);
     expect(out.next_page_args).toEqual({ ...args, page: 4 });
     expect(out.next_args).toEqual(out.next_page_args);
-    expect(out.next_period_args).toEqual({ date_from: "2025-01-01" });
+    // 다음 기간은 이번에 쓴 인자를 그대로 옮기고 1쪽부터다
+    expect(out.next_period_args).toEqual({ type: "meeting", keyword: "가", page_size: 50, date_from: "2025-01-01" });
   });
 
   it("응답이 길어 줄인 쪽은 줄어든 크기에 맞는 위치를 가리킨다", () => {
     const cut = withNextStep({ status: "TRUNCATED", next: ["다음 페이지: page_size=25, page=6"] }, args);
     expect(cut.next_args).toEqual({ ...args, page: 6, page_size: 25 });
-    const refetch = withNextStep({ status: "TRUNCATED", next: ["같은 범위 다시 받기: page_size=20, page=6"] }, args);
-    expect(refetch.next_args).toEqual({ ...args, page: 6, page_size: 20 });
   });
 
-  it("다음 쪽이 없으면 다음 기간이고, 둘 다 없으면 도구가 준 값을 건드리지 않는다", () => {
-    expect(withNextStep({ status: "OK", next_period_args: { date_from: "2025-01-01" } }, args).next_args).toEqual({ date_from: "2025-01-01" });
-    const own = { status: "OK", next_args: { conf_id: "N1", page: 2 } };
-    expect(withNextStep(own, args)).toBe(own);
-    expect(withNextStep({ status: "OK" }, args).next_args).toBeUndefined();
+  it("다음 쪽이 없으면 다음 기간이고, 그것도 없으면 도구가 준 다음 단계에 쓴 인자를 채운다", () => {
+    expect(withNextStep({ status: "OK", next_period_args: { date_from: "2025-01-01" } }, args).next_args)
+      .toEqual({ type: "meeting", keyword: "가", page_size: 50, date_from: "2025-01-01" });
+    const detail = { type: "meeting", conf_id: "N1", age: 21, include_explanations: true, page_size: 20 };
+    expect(withNextStep({ status: "OK", next_args: { type: "meeting", conf_id: "N1", page: 2, page_size: 20 } }, detail).next_args)
+      .toEqual({ ...detail, page: 2 });
+    const none = { status: "OK" };
+    expect(withNextStep(none, args)).toBe(none);
+  });
+
+  it("쓰이지 않은 인자(ignored_filters)는 다음 단계로 옮기지 않는다", () => {
+    const out = withNextStep({ status: "OK", ignored_filters: ["committee"], next: ["다음 페이지: page=2"], next_period_args: { date_from: "2025-01-01" } },
+      { type: "meeting", meeting_type: "본회의", committee: "법제사법위원회", include_explanations: true });
+    expect(out.next_page_args).toEqual({ type: "meeting", meeting_type: "본회의", include_explanations: true, page: 2 });
+    expect(out.next_period_args).toEqual({ type: "meeting", meeting_type: "본회의", include_explanations: true, date_from: "2025-01-01" });
   });
 });
 
