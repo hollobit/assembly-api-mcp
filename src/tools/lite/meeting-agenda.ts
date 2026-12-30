@@ -263,8 +263,9 @@ export async function collectAgendaMeetings(
 
 /**
  * 지금 수집 중인 조건. 같은 조건의 요청이 겹치면 한 번만 수집하고 결과를 함께 쓴다.
- * 함께 쓰는 범위는 끝난 결과를 함께 쓰는 범위(캐시)와 같다: HTTP 서버는 세션마다 API 클라이언트가 따로 있어도
- * 캐시는 하나이므로, 서로 다른 접속의 첫 동시 요청도 한 번만 수집한다. 캐시가 없으면(체험 모드) 클라이언트별이다.
+ * 함께 쓰는 범위는 "같은 캐시 + 같은 인증키"다: HTTP 서버는 세션마다 API 클라이언트가 따로 있어도
+ * 캐시는 하나이므로, 같은 키를 쓰는 서로 다른 접속의 첫 동시 요청도 한 번만 수집한다.
+ * 키가 다르면 합치지 않는다(다른 접속의 키 문제로 실패한 수집을 넘겨받지 않도록). 캐시가 없으면(체험 모드) 클라이언트별이다.
  */
 const inFlight = new WeakMap<object, Map<string, Promise<RawCollection>>>();
 
@@ -276,7 +277,8 @@ function collectOnce(api: ApiClient, scope: CollectionScope, key: string, cache:
   const owner: object = cache ?? api;
   const pending = inFlight.get(owner) ?? new Map<string, Promise<RawCollection>>();
   inFlight.set(owner, pending);
-  const running = pending.get(key);
+  const pendingKey = `${String((api as { credentialScope?: string }).credentialScope ?? "")}:${key}`;
+  const running = pending.get(pendingKey);
   if (running) return running;
   const started = Date.now();
   const fresh = collectFresh(api, scope)
@@ -286,8 +288,8 @@ function collectOnce(api: ApiClient, scope: CollectionScope, key: string, cache:
       mcpLogger.log("debug", "meeting-collect", `${scope.range.from}~${scope.range.to} 회의 ${String(raw.meetings.length)}건, 상위 요청 ${String(raw.requests)}회, 안건 ${String(raw.rows)}행, ${String(Date.now() - started)}ms`);
       return raw;
     })
-    .finally(() => pending.delete(key));
-  pending.set(key, fresh);
+    .finally(() => pending.delete(pendingKey));
+  pending.set(pendingKey, fresh);
   return fresh;
 }
 

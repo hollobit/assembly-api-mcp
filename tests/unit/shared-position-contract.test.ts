@@ -205,6 +205,31 @@ describe("계약 19 — 진행 중인 요청은 캐시를 함께 쓰는 범위�
     expect(results.map((r) => r.totalCount)).toEqual([1, 1]);
   });
 
+  it("인증키가 다른 접속끼리는 합치지 않는다 (다른 접속의 키 문제로 실패한 요청을 넘겨받지 않는다)", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => (
+      String(input).includes("KEY=bad")
+        ? new Response(JSON.stringify({ RESULT: { CODE: "ERROR-290", MESSAGE: "인증키가 유효하지 않습니다." } }))
+        : new Response(body)
+    ));
+    const results = await Promise.allSettled([
+      createApiClient(httpConfig("bad")).fetchOpenAssembly("X", { A: 1 }),
+      createApiClient(httpConfig("good")).fetchOpenAssembly("X", { A: 1 }),
+    ]);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(results.map((r) => r.status)).toEqual(["rejected", "fulfilled"]);
+  });
+
+  it("회의 수집도 인증키가 다른 접속끼리는 합치지 않는다", async () => {
+    const stubs = { [AGENDA]: (p: Params) => (String(p.CONF_DATE) === "2023" ? [{ CONF_ID: "N1", CONF_DATE: "2023-03-02", TITLE: "제1차", CMIT_NM: "법제사법위원회", SUB_NAME: "안건" }] : []) };
+    const cache = createCache({ enabled: true, ttlStatic: 3600, ttlDynamic: 3600 });
+    const sessions = [createFakeApi(stubs), createFakeApi(stubs)];
+    const apis = sessions.map((fake, i) => ({ ...fake.api, cache, keyless: false, credentialScope: `key${String(i)}` }) as unknown as ApiClient);
+    const params = { meeting_type: "위원회", date_from: "2023" };
+    await Promise.all(apis.map((api) => collectAgendaMeetings(api, params, meetingPeriod(params))));
+    expect(sessions[0].calls.length).toBeGreaterThan(0);
+    expect(sessions[1].calls.length).toBe(sessions[0].calls.length);
+  });
+
   it("인증 범위가 다르면(키 있음·체험 모드) 합치지 않는다", async () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(body));
     await Promise.all([createApiClient(httpConfig("k")).fetchOpenAssembly("X", { A: 1 }), createApiClient(httpConfig("")).fetchOpenAssembly("X", { A: 1 })]);

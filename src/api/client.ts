@@ -12,6 +12,7 @@ import {
   API_BASE_URLS,
   hasAssemblyKey,
 } from "../config.js";
+import { createHash } from "node:crypto";
 import { createCache, sharedCache, buildCacheKey, type Cache } from "./cache.js";
 import { mcpLogger } from "./mcp-logger.js";
 import { API_CODES } from "./codes.js";
@@ -58,6 +59,11 @@ function inflightOf(cache: Cache): Map<string, Promise<ApiResult>> {
   return created;
 }
 
+/** 인증키를 드러내지 않고 같은 키인지만 가리는 값 (진행 중인 요청을 함께 쓰는 범위) */
+function credentialScopeOf(key: string | undefined): string {
+  return createHash("sha256").update(key ?? "").digest("hex").slice(0, 16);
+}
+
 export function createApiClient(config: AppConfig) {
   const { assemblyApiKey } = config.apiKeys;
   const keyless = !hasAssemblyKey(config);
@@ -93,10 +99,12 @@ export function createApiClient(config: AppConfig) {
 
   /**
    * 요청 중복 제거: 같은 요청이 진행 중이면 그 Promise를 함께 쓴다 (최대 100건).
-   * 범위는 캐시와 같다: 캐시를 함께 쓰는 클라이언트(HTTP 서버의 세션들)는 진행 중인 요청도 함께 쓴다.
-   * 캐시는 인증 범위(키 있음·체험 모드)별로 따로이므로 서로 다른 범위의 결과가 섞이지 않는다.
+   * 범위는 "같은 캐시 + 같은 인증키"다: HTTP 서버에서 같은 키를 쓰는 접속들은 진행 중인 요청도 함께 쓴다.
+   * 접속마다 키를 따로 줄 수 있으므로 키가 다르면 합치지 않는다. 합치면 잘못된 키나 한도를 넘긴 키로
+   * 시작한 요청의 실패가, 같은 요청을 동시에 보낸 다른 접속에 그대로 전해진다.
    */
   const inflight = inflightOf(cache);
+  const credentialScope = credentialScopeOf(assemblyApiKey);
   const MAX_INFLIGHT = 100;
 
   /**
@@ -174,7 +182,7 @@ export function createApiClient(config: AppConfig) {
     ttl: number,
   ): Promise<ApiResult> {
     // 요청 중복 제거: 동일 cacheKey에 대해 진행 중인 Promise 재사용
-    const dedupeKey = cacheKey;
+    const dedupeKey = `${credentialScope}:${cacheKey}`;
     const existing = inflight.get(dedupeKey);
     if (existing) return existing;
 
@@ -335,6 +343,8 @@ export function createApiClient(config: AppConfig) {
     fetchOpenAssembly, fetchDataGoKr, warmUp,
     /** 인증키 없이 체험 모드로 동작 중인지 */
     keyless,
+    /** 같은 인증키를 쓰는 클라이언트끼리만 같은 값 (키 자체는 알 수 없다) */
+    credentialScope,
     startPeriodicRefresh, stopPeriodicRefresh,
     cache, monitor, rateLimiter,
   };
