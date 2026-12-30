@@ -100,21 +100,99 @@ describe("계약 18 — 연구자료: 기관별 목록이 줄어도 같은 위�
     expect(responses.at(-1)?.next_args, "마지막 응답에 다음 단계가 남았다").toBeUndefined();
   });
 
-  it("100건씩: 줄어든 응답은 TRUNCATED이고, 기관마다 같은 건수까지만 남긴다", async () => {
+  it("100건씩: 줄어든 응답은 TRUNCATED이고, cursor는 기관마다 실제로 실린 행의 다음을 가리킨다", async () => {
     stubResearch();
     const { responses } = await collect({ keyword: "경제", page_size: 100 });
     const cut = responses.filter((r) => r.truncated !== undefined);
     expect(cut.length).toBeGreaterThan(0);
-    for (const response of cut) {
-      expect(response.status).toBe("TRUNCATED");
-      const lengths = ALL.map((org) => ((response[org] as { items: unknown[] }).items).length);
-      const longest = Math.max(...lengths);
-      // 남긴 건수보다 짧은 목록은 그 기관의 자료가 끝난 것이다
-      const page = Number((response.next_page_args as Payload).page);
-      const size = Number((response.next_page_args as Payload).page_size);
-      expect((page - 1) * size, "다음 쪽이 가장 길게 남긴 목록의 다음 행이 아니다").toBe(responseStart(response, responses) + longest);
+    const received: Record<string, number> = Object.fromEntries(ALL.map((org) => [org, 0]));
+    for (const response of responses) {
+      for (const org of ALL) received[org] += ((response[org] as { items: unknown[] }).items).length;
+      const cursor = (response.next_args as Payload | undefined)?.cursor;
+      if (cursor !== undefined) expect(cursor).toBe(ALL.map((org) => `${org}:${String(received[org])}/${String(ORGS[org].total)}`).join(","));
+      expect(response.status).toBe(response.truncated !== undefined ? "TRUNCATED" : "OK");
+      expect(JSON.stringify(response).length).toBeLessThanOrEqual(40_000);
     }
-    expect(responses.filter((r) => r.truncated === undefined).every((r) => r.status === "OK")).toBe(true);
+    // 이어받기는 쪽 번호가 아니라 cursor로 한다 (page+1은 줄어든 목록을 건너뛴다)
+    expect(responses.every((r) => r.next_page_args === undefined)).toBe(true);
+    expect((responses[0].next_args as Payload).page).toBeUndefined();
+  });
+
+  it("기관마다 위치가 따로라, 짧은 기관이 끝나면 남은 기관이 응답을 채운다 (1.1.15는 14번, 이제 9번 안)", async () => {
+    stubResearch();
+    const { responses } = await collect({ keyword: "경제", page_size: 100 });
+    expect(responses.length).toBeLessThanOrEqual(9);
+    // 예산정책처만 남은 뒤의 응답은 첫 응답(다섯 기관이 나눠 쓴 37건)보다 많이 싣는다
+    const budgetOnly = responses.filter((r) => ALL.every((org) => org === "budget" || ((r[org] as { items: unknown[] }).items).length === 0));
+    expect(budgetOnly.length).toBeGreaterThan(0);
+    const first = ((responses[0].budget as { items: unknown[] }).items).length;
+    expect(((budgetOnly[0].budget as { items: unknown[] }).items).length).toBeGreaterThan(first);
+  });
+
+  it("다 받은 기관은 다시 조회하지 않고, 그 기관의 total은 그대로 싣는다", async () => {
+    const seen: string[] = [];
+    stubResearch();
+    const spy = vi.mocked(globalThis.fetch);
+    const { payload } = await runner.run("research_data", { keyword: "경제", page_size: 50, cursor: "library:6/6,research:50/126,budget:50/486,publications:4/4,future:34/34" });
+    for (const call of spy.mock.calls) seen.push(codeOf(new URL(String(call[0]))));
+    expect(new Set(seen)).toEqual(new Set([ORGS.research.code, ORGS.budget.code]));
+    expect(payload.total).toBe(GRAND_TOTAL);
+    expect(payload.library).toMatchObject({ total: 6, offset: 6, items: [] });
+    expect(((payload.research as { items: { 제목: string }[] }).items)[0].제목.startsWith("research-51 ")).toBe(true);
+  });
+
+  it("쪽 경계가 아닌 위치도 그 행부터 받는다 (전체 건수 없이 손으로 적은 cursor)", async () => {
+    stubResearch();
+    const { payload } = await runner.run("research_data", { keyword: "경제", source: "budget", page_size: 20, cursor: "budget:37" });
+    const titles = ((payload.budget as { items: { 제목: string }[] }).items).map((item) => item.제목.split(" ")[0]);
+    expect(titles).toEqual(Array.from({ length: 20 }, (_, i) => `budget-${String(38 + i)}`));
+    expect(payload.total).toBe(486);
+    expect((payload.next_args as Payload).cursor).toBe("budget:57/486");
+  });
+
+  it("cursor와 page를 함께 주면 cursor를 쓰고 page는 무시했다고 알린다", async () => {
+    stubResearch();
+    const { payload } = await runner.run("research_data", { keyword: "경제", source: "future", page_size: 10, page: 3, cursor: "future:10/34" });
+    expect(((payload.future as { items: { 제목: string }[] }).items)[0].제목.startsWith("future-11 ")).toBe(true);
+    expect(payload.ignored_filters).toContain("page");
+    expect((payload.next_args as Payload).page).toBeUndefined();
+  });
+
+  it("page로 넘기던 호출은 그대로 된다 (2쪽 25건씩 = 26번째부터)", async () => {
+    stubResearch();
+    const { payload } = await runner.run("research_data", { keyword: "경제", source: "research", page_size: 25, page: 2 });
+    const titles = ((payload.research as { items: { 제목: string }[] }).items).map((item) => item.제목.split(" ")[0]);
+    expect(titles).toEqual(Array.from({ length: 25 }, (_, i) => `research-${String(26 + i)}`));
+    expect((payload.next_args as Payload).cursor).toBe("research:50/126");
+  });
+
+  it.each([
+    ["형식이 아닌 값", "budget=37"],
+    ["검색 대상에 없는 기관", "library:3/6"],
+  ])("잘못된 cursor(%s)는 INVALID_PARAMETER다", async (_label, cursor) => {
+    stubResearch();
+    const { payload, isError } = await runner.run("research_data", { keyword: "경제", source: "budget", cursor });
+    expect(isError).toBe(true);
+    expect(payload.status).toBe("INVALID_PARAMETER");
+  });
+
+  it("한 기관이 실패하면 그 기관은 같은 위치로 cursor에 남아 다시 묻는다", async () => {
+    stubResearch();
+    const real = vi.mocked(globalThis.fetch).getMockImplementation();
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      if (codeOf(new URL(String(input))) === ORGS.future.code) throw new Error("boom");
+      return real!(input, init);
+    });
+    const { payload } = await runner.run("research_data", { keyword: "경제", page_size: 10 });
+    expect(payload.status).toBe("INCOMPLETE");
+    expect((payload.next_args as Payload).cursor).toBe("library:6/6,research:10/126,budget:10/486,publications:4/4,future:0");
+  });
+
+  it("체험 모드는 이어받을 수 없으므로 cursor를 싣지 않는다", async () => {
+    stubResearch();
+    const keyless = createToolRunner(testConfig({ profile: "full", apiKeys: { assemblyApiKey: "" } }));
+    const { payload } = await keyless.run("research_data", { keyword: "경제" });
+    expect(payload.next_args).toBeUndefined();
   });
 
   it("줄어든 쪽은 길이 제한을 넘지 않고, 절반으로 자를 때보다 많이 담는다", async () => {

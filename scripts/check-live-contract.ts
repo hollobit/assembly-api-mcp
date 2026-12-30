@@ -2,6 +2,7 @@
  * 회의 목록 계약을 실제 열린국회정보 자료로 확인한다.
  *
  *   npm run check:live            (.env의 ASSEMBLY_API_KEY 사용)
+ *   npm run check:live:ci         (환경 변수의 ASSEMBLY_API_KEY 사용: .github/workflows/live-check.yml이 날마다 돌린다)
  *
  * 단위 시험(tests/unit/meeting-list-contract.test.ts)은 우리가 아는 원자료의 버릇만 흉내 낸다.
  * 원자료가 같은 회의를 두 번 싣는 것처럼 몰랐던 버릇은 실제 자료로만 드러나므로,
@@ -9,9 +10,13 @@
  * 확인하는 것은 성질뿐이다: 중복 없음, 기간 준수, 쪽 크기 무관, 이어 받기에 겹침 없음, 좁힌 결과 ⊆ 넓힌 결과,
  * 같은 기간의 여러 표기가 같은 집합, 부가 자료가 실린 회의와 이어짐, 일치안건수 ≤ 전체안건수,
  * 앞선 요청과 무관한 기간 안내, next_args만 따라가도 전체, 종류와 무관한 include_explanations,
- * 길어서 줄어든 쪽도 이어 붙이기만으로 전체, 부가 자료는 남은 회의의 것, 다음 단계에 옵션 보존.
+ * 길어서 줄어든 쪽도 이어 붙이기만으로 전체, 부가 자료는 남은 회의의 것, 다음 단계에 옵션 보존,
+ * 연구자료는 기관마다 이어 받아도 같은 행, 별칭 표의 법률명이 의안명에 그 표기대로 나옴.
  */
+import { createApiClient } from "../src/api/client.js";
+import { API_CODES } from "../src/api/codes.js";
 import { loadConfig } from "../src/config.js";
+import { LAW_ALIASES } from "../src/tools/lite/law-aliases.js";
 import { createToolRunner } from "../src/services/tool-runner.js";
 
 type Payload = Record<string, unknown>;
@@ -256,7 +261,29 @@ async function checkResearch(keyword: string): Promise<void> {
     check(big.cutButOk === 0, `연구자료 ${keyword} ${String(size)}건씩: 목록을 뺐는데 OK인 응답 ${String(big.cutButOk)}개`);
     check(new Set(big.totals).size === 1, `연구자료 ${keyword} ${String(size)}건씩: total이 쪽마다 다르다`);
   }
-  process.stdout.write(`  연구자료 ${keyword}: ${String(received)}행 (25건씩 ${String(base.steps)}쪽)\n`);
+  // 기관마다 위치가 따로라, 한 번에 많이 요청하면 25건씩보다 적은 횟수로 끝난다
+  const large = await followResearch(keyword, 100);
+  check(large.steps <= base.steps, `연구자료 ${keyword}: 100건씩 ${String(large.steps)}회가 25건씩 ${String(base.steps)}회보다 많다`);
+  process.stdout.write(`  연구자료 ${keyword}: ${String(received)}행 (25건씩 ${String(base.steps)}회, 100건씩 ${String(large.steps)}회)\n`);
+}
+
+const AGES_TO_SEARCH = [22, 21, 20] as const;
+
+/** 별칭 표의 정식 법률명은 의안명에 그 표기 그대로 나온다 (가운뎃점 같은 글자 하나만 달라도 후보가 0건이 된다) */
+async function checkAliases(): Promise<void> {
+  const api = createApiClient(loadConfig());
+  const names = [...new Set(Object.values(LAW_ALIASES).flat())];
+  for (const name of names) {
+    let found = 0;
+    for (const age of AGES_TO_SEARCH) {
+      if (found > 0) break;
+      found = (await api.fetchOpenAssembly(API_CODES.ALL_BILLS, { ERACO: `제${String(age)}대`, BILL_NM: name, pIndex: 1, pSize: 1 })).totalCount;
+    }
+    check(found > 0, `별칭 표의 법률명이 의안명에 없다: ${name}`);
+  }
+  const yellow = (await runner.run("assembly_bill", { bill_name: "노란봉투법" })).payload as Payload;
+  check(yellow.status === "NOT_FOUND" && Array.isArray(yellow.suggestions) && yellow.suggestions.length > 0, `노란봉투법: 후보가 없다 (${String(yellow.status)})`);
+  process.stdout.write(`  별칭 표: 법률명 ${String(names.length)}개\n`);
 }
 
 /** 계약 15: 다음 기간과 상세 다음 쪽이 이번에 쓴 옵션을 옮긴다 */
@@ -300,6 +327,7 @@ await checkCutPages({ meeting_type: "위원회", date_from: "2025-11" }, 99);
 await checkCutPages({ meeting_type: "소위원회", date_from: "2025" }, 100);
 await checkCarriedOptions();
 for (const keyword of ["경제", "인공지능"]) await checkResearch(keyword);
+await checkAliases();
 await checkEndDates("소위원회", "해양수산법안심사소위원회");
 await checkEndDates("위원회", "조세소위원회");
 await checkSingleStep("소위원회", "해양수산법안심사소위원회", 10);

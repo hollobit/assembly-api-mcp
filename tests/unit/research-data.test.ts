@@ -83,6 +83,7 @@ describe("research_data", () => {
     expect(result.library).toEqual({
       기관: "국회도서관",
       total: 1,
+      offset: 0,
       items: [{ 구분: "보고서", 제목: "ALLNANETPBLM 자료", 작성일: "2026-01-01", 링크: "https://x.kr" }],
     });
   });
@@ -90,7 +91,7 @@ describe("research_data", () => {
   it("한 기관이 실패하면 그 섹션에만 error가 담긴다", async () => {
     mockUpstream({ [CODES.library]: 1, [CODES.research]: 2, [CODES.budget]: new Error("boom"), [CODES.publications]: 4, [CODES.future]: 5 });
     const result = await callTool({ keyword: "예산" });
-    expect(result.budget).toEqual({ 기관: "국회예산정책처", error: expect.stringContaining("boom") });
+    expect(result.budget).toEqual({ 기관: "국회예산정책처", offset: 0, error: expect.stringContaining("boom") });
     expect(result.total).toBe(12);
     expect(result.future).toMatchObject({ 기관: "국회미래연구원", total: 5 });
   });

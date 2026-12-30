@@ -27,6 +27,9 @@
 | 응답이 줄었을 때 `next`의 "같은 범위 다시 받기"를 보고 그 쪽을 버림 (1.1.14) | 다음 위치가 맞지 않으면 그 쪽의 첫 행부터 다시 안내 | 그 안내는 없어짐. 늘 "다음 페이지"이고 받은 응답을 그대로 이어 붙임. 줄어든 쪽은 전보다 몇 건 덜 담길 수 있음 |
 | `next_period_args`나 회의 상세 `next_args`에 옵션을 직접 다시 넣음 (1.1.14) | `include_explanations`·`age` 등이 빠져 있음 | 이번에 쓴 인자가 모두 들어 있음. 다시 넣지 않아도 됨 |
 | `audit_reports=[]`를 "결과보고서 없음"으로 읽음 (1.1.14) | 구분할 방법 없음 | `related_scope.audit_reports.unmatched`가 있으면 이름으로 잇지 못한 것. `same_year_committees`에서 바뀐 위원회 이름을 확인 |
+| `research_data`의 `next_args`에서 `page`를 읽거나 `next_page_args`를 씀 (1.1.16) | `next_args`·`next_page_args`에 `page`·`page_size` | `next_args`에 `cursor`(기관:받은 건수/전체)가 실리고 `page`는 없음. `next_page_args`는 나오지 않음. `next_args`를 통째로 넘기면 됨. `page`·`page_size`를 직접 올려 넘기는 호출은 그대로 동작 |
+| `research_data` 기관별 묶음의 필드를 고정으로 읽음 (1.1.16) | `기관`·`total`·`items` | 그 목록이 시작한 위치 `offset`이 더해짐 |
+| `assembly_bill`을 별칭(`김영란법` 등)으로 검색 (1.1.16) | 0건, 후보 없음 | 0건이고 `suggestions`에 정식 법률명 후보. `status`는 그대로 `NOT_FOUND` |
 | `research_data`를 `next_args`로 끝까지 받음 (1.1.15) | 큰 쪽에서 기관별 목록이 따로 줄어 행이 빠지고 `status`는 `OK`. `total`은 쪽마다 줄어듦 | 줄어든 응답은 `TRUNCATED`이고 모든 기관이 같은 건수까지만 남음. `next_args`만 따라가면 전부 받음. `total`은 어느 쪽에서든 같음. 전에 쓰던 "25건 이하로 받기" 우회는 필요 없음 |
 | `truncated`가 있는 응답의 `status`를 `OK`로 기대 (1.1.15) | 쪽 목록(`items`)이 아닌 목록이 줄면 `OK` | 무엇이든 뺐으면 `TRUNCATED`(실패·체험 모드 상태가 먼저). 줄어든 쪽에 남는 건수는 전보다 많을 수 있음(절반씩 자르지 않음) |
 | `assembly_bill` 0건 응답의 필드를 고정으로 읽음 (1.1.15) | `total`·`items`·`hint` | 약칭 꼴 검색어면 `suggestions`가 더해짐. `status`는 그대로 `NOT_FOUND` |

@@ -93,14 +93,16 @@ export interface PagedFitInput {
   readonly maxChars: number;
   /** 줄인 목록에 딸린 값을 다시 맞추는 도구의 마무리 (없으면 그대로) */
   readonly finish: (payload: Payload) => Payload;
+  /** 다음 위치를 도구가 목록마다 따로 싣는다. 쪽 경계에 맞출 필요가 없으니 길이에 맞는 만큼 다 남긴다. */
+  readonly ownResume?: boolean;
 }
 
 export interface PagedFit {
   readonly payload: Payload;
   /** 목록마다 이 쪽에서 뺀 건수 */
   readonly omitted: Readonly<Record<ListPath, number>>;
-  /** 이어받기 안내 한 줄 */
-  readonly line: string;
+  /** 이어받기 안내 한 줄. 다음 위치를 도구가 싣는 응답에는 없다. */
+  readonly line?: string;
 }
 
 /** 줄인 응답에 덧붙는 안내(truncated, 다음 쪽 줄)의 자리 */
@@ -118,20 +120,20 @@ export function fitPagedLists(input: PagedFitInput): PagedFit | undefined {
   const { payload, paths, page, maxChars, finish } = input;
   const lengths = paths.map((path) => listAt(payload, path)?.length ?? 0);
   const longest = Math.max(0, ...lengths);
-  const pageSize = input.pageSize ?? (page === 1 ? longest : undefined);
+  const pageSize = input.pageSize ?? (page === 1 || input.ownResume ? longest : undefined);
   if (longest < 2 || pageSize === undefined) return undefined;
   if (lengthOf(finish(payload)) <= maxChars) return undefined;
 
   const fits = (keep: number): boolean => lengthOf(finish(cutLists(payload, paths, keep))) + NOTE_RESERVE <= maxChars;
   // 1건만 남겨도 길면 목록 밖의 값이 긴 것이다. 1건을 남기고 나머지는 다른 목록을 줄여 맞춘다.
   const fit = Math.max(1, largestFit(longest - 1, fits));
-  const resume = resumeAfterCut(page, pageSize, fit);
+  const resume = input.ownResume ? { keep: fit } : resumeAfterCut(page, pageSize, fit);
   const omitted = Object.fromEntries(
     paths.map((path, i) => [path, lengths[i] - resume.keep] as const).filter(([, cut]) => cut > 0),
   );
   return {
     payload: cutLists(payload, paths, resume.keep),
     omitted,
-    line: `${NEXT_PAGE_PREFIX}: page_size=${String(resume.pageSize)}, page=${String(resume.page)}`,
+    ...("page" in resume ? { line: `${NEXT_PAGE_PREFIX}: page_size=${String(resume.pageSize)}, page=${String(resume.page)}` } : {}),
   };
 }

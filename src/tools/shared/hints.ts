@@ -220,25 +220,20 @@ const petitionHints: Hinter = (args, payload) => {
   };
 };
 
-/** 기관별 묶음 가운데 이번 쪽 뒤에 남은 것이 있는지 */
-function researchHasMore(args: Args, payload: Payload): boolean {
-  const page = typeof args.page === "number" ? args.page : 1;
+/** 기관별 묶음 가운데 이 응답 뒤에 남은 것이 있는지 */
+function researchHasMore(payload: Payload): boolean {
   return Object.values(payload).some((section) => {
     if (!section || typeof section !== "object" || Array.isArray(section)) return false;
-    const { total, items } = section as { total?: unknown; items?: unknown };
-    if (typeof total !== "number" || !Array.isArray(items) || items.length === 0) return false;
-    const size = typeof args.page_size === "number" ? Math.min(args.page_size, MAX_PAGE_SIZE) : Math.max(items.length, 10);
-    return total > (page - 1) * size + items.length;
+    const { total, offset, items } = section as { total?: unknown; offset?: unknown; items?: unknown };
+    return typeof total === "number" && typeof offset === "number" && Array.isArray(items) && total > offset + items.length;
   });
 }
 
-const researchHints: Hinter = (args, payload) => ({
+const researchHints: Hinter = (_args, payload) => ({
   next: [
     "기관 하나만: source=library|research|budget|publications|future",
-    // 고정 문구("page=2")는 2쪽에서도 2쪽을 가리키고, 남은 것이 없어도 나온다. 실제 다음 쪽만 안내한다.
-    ...(researchHasMore(args, payload)
-      ? [`다음 페이지: page=${String((typeof args.page === "number" ? args.page : 1) + 1)}${typeof args.page_size === "number" ? `, page_size=${String(Math.min(args.page_size, MAX_PAGE_SIZE))}` : ""}`]
-      : []),
+    // 기관마다 남은 양이 달라 위치를 cursor에 따로 싣는다. 쪽 번호를 적지 않는다(page+1은 긴 응답에서 행을 건너뛴다).
+    ...(researchHasMore(payload) ? ["다음 페이지: next_args를 그대로 넘기세요 (기관별 이어받기 위치가 cursor에 들어 있습니다)"] : []),
   ],
   notFound: "제목에 들어 있는 단어로만 검색됩니다. 더 짧은 핵심어 하나로 다시 검색하세요.",
 });
