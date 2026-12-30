@@ -81,7 +81,7 @@ async function call(kind: Kind, args: Record<string, unknown>): Promise<Result> 
   return handleMeeting(createFakeApi(kind.stubs).api, { meeting_type: kind.type, ...args }, LIMITS);
 }
 
-/** 쪽과 next_args를 끝까지 따라가 모은다 */
+/** 쪽과 next_period_args를 끝까지 따라가 모은다 */
 async function everything(kind: Kind, args: Record<string, unknown>): Promise<{ ids: string[]; steps: number }> {
   const ids: string[] = [];
   let next: Record<string, unknown> | undefined = args;
@@ -94,7 +94,7 @@ async function everything(kind: Kind, args: Record<string, unknown>): Promise<{ 
       if (idsOf(result).length === 0) break;
       ids.push(...idsOf(result));
     }
-    const more = first?.next_args as Record<string, unknown> | undefined;
+    const more = first?.next_period_args as Record<string, unknown> | undefined;
     next = more ? Object.fromEntries(Object.entries(more).filter(([k]) => !["type", "meeting_type", "page_size"].includes(k))) : undefined;
   }
   return { ids, steps };
@@ -115,13 +115,13 @@ describe.each(KINDS)("계약 6 — $type: 같은 기간은 어떻게 적든 같�
   });
 
   it("첫 응답의 상태와 기간도 표기에 따라 달라지지 않는다", async () => {
-    const strip = (r: Result): Result => ({ ...r, next_args: undefined });
+    const strip = (r: Result): Result => ({ ...r, next_period_args: undefined });
     expect(strip(await call(kind, { date_from: "2025", page_size: 50 }))).toEqual(strip(await call(kind, { date_from: "2025", date_to: "2025", page_size: 50 })));
   });
 });
 
 describe.each(AGENDA_KINDS)("계약 7 — $type: 다 받지 못한 기간은 이어 받는다", (kind) => {
-  it("여러 해를 요청하면 next_args를 따라가 전체와 같은 집합을 얻는다", async () => {
+  it("여러 해를 요청하면 next_period_args를 따라가 전체와 같은 집합을 얻는다", async () => {
     const got = await everything(kind, { date_from: "2024-01-01", date_to: "2026-12-31" });
     expect(new Set(got.ids).size).toBe(got.ids.length);
     expect([...got.ids].sort()).toEqual(within("2024-01-01", "2026-12-31"));

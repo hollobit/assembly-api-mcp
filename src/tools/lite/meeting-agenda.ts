@@ -8,7 +8,7 @@ import { type FetchAllResult } from "../shared/fetch-all.js";
 import { collectByPrefix, type Collected } from "./meeting-collect.js";
 import { contains, finishMeetingList, reason, type Meeting, type Row } from "./meeting-list.js";
 import {
-  agendaQueries, daysIn, effectiveRange, MAX_YEARLY_QUERIES, meetingPeriod, nextDay, prevDay, type MeetingPeriod,
+  agendaQueries, daysIn, effectiveRange, MAX_YEARLY_QUERIES, meetingPeriod, nextDay, prevDay, type DateRange, type MeetingPeriod,
 } from "./meeting-period.js";
 
 /** 회의 1건에 보여 줄 안건 수 */
@@ -105,9 +105,22 @@ function groupByKeyword({ byName, byAgenda, agendaFailed, keyword }: KeywordRows
   });
 }
 
-export interface AgendaCollection {
-  /** 실제로 조회한 기간 (한 번에 받을 수 있는 만큼으로 줄었을 수 있다) */
-  readonly period: MeetingPeriod;
+/**
+ * 수집 결과를 정하는 입력의 전부. 수집기는 이것만 받고, 재사용 키도 이것으로 만든다
+ * (수집기가 볼 수 있는 값과 키에 든 값이 늘 같다. 키에 빠진 조건으로 결과가 달라질 수 없다).
+ * 요청마다 달라지는 값(원래 요청한 종료일, 쪽 번호, 쪽 크기)은 여기에 넣지 않는다.
+ */
+interface CollectionScope {
+  readonly plenary: boolean;
+  readonly confDates: readonly string[];
+  readonly range: DateRange;
+  readonly age?: number;
+  readonly committee?: string;
+  readonly keyword?: string;
+}
+
+/** 재사용할 수 있는 수집 결과. 요청에 따라 달라지는 기간 안내는 담지 않는다. */
+interface RawCollection {
   readonly ages: readonly number[];
   /** 기간 안의 회의 전부 (쪽으로 나누기 전) */
   readonly meetings: readonly Meeting[];
@@ -117,6 +130,13 @@ export interface AgendaCollection {
   readonly failed?: Readonly<Record<string, string>>;
   /** 검색어로 찾았고, 전체안건수를 확인하지 못한 회의가 있다 */
   readonly partialCounts?: boolean;
+  /** 행 예산 때문에 받지 않은 첫날. 다 받았으면 없다 */
+  readonly resumeFrom?: string;
+}
+
+export interface AgendaCollection extends RawCollection {
+  /** 실제로 조회한 기간 (한 번에 받을 수 있는 만큼으로 줄었을 수 있다). 늘 현재 요청에서 다시 만든다 */
+  readonly period: MeetingPeriod;
 }
 
 interface AgendaQuery {
@@ -132,16 +152,16 @@ interface AgendaQuery {
  * (안건명만 보내면 "조세소위원회"처럼 회의 이름으로 찾는 검색이 0건이 된다.)
  * 본회의는 회의명이 모두 같아 안건만 찾는다.
  */
-function buildQueries(confDates: readonly string[], params: AgendaParams, plenary: boolean): readonly AgendaQuery[] {
-  const keyword = params.keyword?.trim();
-  const committee: Readonly<Record<string, string>> = !plenary && params.committee ? { COMM_NAME: params.committee } : {};
+function buildQueries(confDates: readonly string[], scope: CollectionScope): readonly AgendaQuery[] {
+  const { keyword, plenary } = scope;
+  const committee: Readonly<Record<string, string>> = scope.committee ? { COMM_NAME: scope.committee } : {};
   const filters: readonly { readonly match?: string; readonly filter: Readonly<Record<string, string>> }[] = !keyword
     ? [{ filter: committee }]
     : [
         { match: MATCH_AGENDA, filter: { ...committee, SUB_NAME: keyword } },
         ...(plenary ? [] : [{ match: MATCH_NAME, filter: { COMM_NAME: keyword } }]),
       ];
-  return agendaQueries(confDates, params.age).flatMap((q) => filters.map((f) => ({ ...q, ...f })));
+  return agendaQueries(confDates, scope.age).flatMap((q) => filters.map((f) => ({ ...q, ...f })));
 }
 
 const queryLabel = (q: AgendaQuery): string =>
@@ -154,17 +174,12 @@ function clipped(period: MeetingPeriod, resumeFrom: string | undefined): Meeting
   return { ...period, from: range.from, to: prevDay(resumeFrom), requestedTo: period.requestedTo ?? range.to, cut: "rows" };
 }
 
-function toMeetings(
-  collected: readonly Collected<AgendaQuery>[],
-  params: AgendaParams,
-  plenary: boolean,
-): readonly Meeting[] {
-  const committee = !plenary ? params.committee : undefined;
+function toMeetings(collected: readonly Collected<AgendaQuery>[], scope: CollectionScope): readonly Meeting[] {
+  const { committee, keyword } = scope;
   // 회의명 일치 조회는 COMM_NAME에 검색어를 실어 위원회 조건을 서버에 줄 수 없다. 받은 뒤에 한 번 더 거른다.
   const rowsOf = (match: string | undefined): readonly Row[] =>
     collected.filter((c) => c.query.match === match).flatMap((c) => c.result?.rows ?? [])
       .filter((r) => !committee || contains(r.COMM_NAME, committee));
-  const keyword = params.keyword?.trim();
   if (!keyword) return groupByMeeting(rowsOf(undefined));
   return groupByKeyword({
     byName: rowsOf(MATCH_NAME),
@@ -175,18 +190,13 @@ function toMeetings(
 }
 
 /** 기간 안의 회의를 모두 모은다. 쪽 나누기와 안내는 호출한 쪽이 한다. */
-async function collectFresh(
-  api: ApiClient,
-  params: AgendaParams,
-  period: MeetingPeriod,
-  plenary: boolean,
-): Promise<AgendaCollection> {
+async function collectFresh(api: ApiClient, scope: CollectionScope): Promise<RawCollection> {
   const { collected, resumeFrom } = await collectByPrefix<AgendaQuery>({
     api,
-    apiCode: plenary ? API_CODES.MEETING_PLENARY : API_CODES.MEETING_COMMITTEE,
-    prefixes: period.confDates,
-    range: effectiveRange(period),
-    queriesFor: (prefix) => buildQueries([prefix], params, plenary),
+    apiCode: scope.plenary ? API_CODES.MEETING_PLENARY : API_CODES.MEETING_COMMITTEE,
+    prefixes: scope.confDates,
+    range: scope.range,
+    queriesFor: (prefix) => buildQueries([prefix], scope),
     paramsOf: (q) => ({ DAE_NUM: q.age, CONF_DATE: q.confDate, ...q.filter }),
   });
   // 여러 구간으로 나눠 조회하므로 한 구간의 실패로 전부를 버리지 않는다. 받은 구간은 싣고 실패한 구간을 밝힌다.
@@ -195,11 +205,11 @@ async function collectFresh(
   if (received.length === 0 && failures.length > 0) throw failures[0].error;
   const failed = Object.fromEntries(failures.map((c) => [queryLabel(c.query), reason(c.error)]));
 
-  const actual = clipped(period, resumeFrom);
+  const receivedRange = resumeFrom ? { from: scope.range.from, to: prevDay(resumeFrom) } : scope.range;
   // 서버는 접두 일치만 하므로 기간은 받은 뒤에 한 번 더 거른다 (finishMeetingList)
-  const meetings = finishMeetingList(toMeetings(collected, params, plenary), effectiveRange(actual), 1, Number.MAX_SAFE_INTEGER).all;
+  const meetings = finishMeetingList(toMeetings(collected, scope), receivedRange, 1, Number.MAX_SAFE_INTEGER).all;
   return {
-    period: actual,
+    ...(resumeFrom ? { resumeFrom } : {}),
     ages: [...new Set(collected.map((c) => c.query.age))],
     meetings,
     ...(received.some((r) => !r.complete) ? { agendaRows: rowCoverage(received) } : {}),
@@ -219,6 +229,9 @@ function rowCoverage(received: readonly FetchAllResult[]): { readonly total: num
  * 기간 안의 회의를 모은다. 다 받은 결과는 잠깐 두었다가 같은 조건의 다음 쪽에 다시 쓴다
  * (한 해의 안건은 2만 행을 넘어, 쪽마다 다시 받아 묶으면 쪽마다 같은 시간이 든다).
  * 일부만 받았거나 실패가 섞인 결과는 두지 않는다 (그 사실을 다음 응답이 다시 알려야 한다).
+ *
+ * 두는 것은 수집 결과뿐이다. 조회 기간과 이어 받기 안내는 늘 지금 요청에서 다시 만든다
+ * (앞의 4년이 같은 두 요청이 수집 결과는 함께 쓰되, 종료일이 다르면 안내는 달라야 한다).
  */
 export async function collectAgendaMeetings(
   api: ApiClient,
@@ -227,15 +240,21 @@ export async function collectAgendaMeetings(
   meetingType: string | undefined = params.meeting_type,
 ): Promise<AgendaCollection> {
   const plenary = meetingType === "본회의";
-  // 본회의에서는 committee를 읽지 않는다 (읽으면 쓰지도 않은 조건이 ignored_filters에서 빠진다)
-  const committee = plenary ? undefined : params.committee;
-  const key = `meetings:${JSON.stringify([plenary, period.confDates, period.from, period.to, params.age, committee, params.keyword?.trim()])}`;
+  const scope: CollectionScope = {
+    plenary,
+    confDates: period.confDates,
+    range: effectiveRange(period),
+    ...(params.age !== undefined ? { age: params.age } : {}),
+    // 본회의에서는 committee를 읽지 않는다 (읽으면 쓰지도 않은 조건이 ignored_filters에서 빠진다)
+    ...(!plenary && params.committee ? { committee: params.committee } : {}),
+    ...(params.keyword?.trim() ? { keyword: params.keyword.trim() } : {}),
+  };
+  const key = `meetings:${JSON.stringify(scope)}`;
   const cache = api.keyless ? undefined : (api.cache as ApiClient["cache"] | undefined);
-  const stored = cache?.get<AgendaCollection>(key);
-  if (stored) return stored;
-  const fresh = await collectFresh(api, params, period, plenary);
-  if (!fresh.agendaRows && !fresh.failed) cache?.set(key, fresh, COLLECTION_TTL_SECONDS);
-  return fresh;
+  const stored = cache?.get<RawCollection>(key);
+  const raw = stored ?? await collectFresh(api, scope);
+  if (!stored && !raw.agendaRows && !raw.failed) cache?.set(key, raw, COLLECTION_TTL_SECONDS);
+  return { ...raw, period: clipped(period, raw.resumeFrom) };
 }
 
 /** 요청한 기간을 한 번에 다 보지 못했을 때: 어디까지 봤는지와 이어 받을 인자 */
@@ -252,17 +271,18 @@ function periodContinuation(period: MeetingPeriod, params: AgendaParams): Record
     ...(cut === "rows"
       ? {}
       : { period_years: { total: Number(requestedTo.slice(0, 4)) - Number(from.slice(0, 4)) + 1, returned: MAX_YEARLY_QUERIES } }),
-    next_args: {
+    next_period_args: {
       type: "meeting",
       ...(params.meeting_type ? { meeting_type: params.meeting_type } : {}),
       ...(params.keyword ? { keyword: params.keyword } : {}),
-      ...(params.committee ? { committee: params.committee } : {}),
+      // 본회의는 committee를 쓰지 않는다. 읽으면 쓰지도 않은 조건이 ignored_filters에서 빠진다
+      ...(params.meeting_type !== "본회의" && params.committee ? { committee: params.committee } : {}),
       ...(params.age !== undefined ? { age: params.age } : {}),
       ...(params.page_size !== undefined ? { page_size: params.page_size } : {}),
       date_from: resumeFrom,
       date_to: requestedTo,
     },
-    notice: `요청한 기간(${from}~${requestedTo}) 중 ${from}~${to}만 조회했습니다(${limit}). 이 응답의 회의는 모두 ${to} 이전이고, 나머지는 next_args(date_from=${resumeFrom})로 이어 조회하세요. 이어 받기 전에는 합계를 확정하지 마세요.`,
+    notice: `요청한 기간(${from}~${requestedTo}) 중 ${from}~${to}만 조회했습니다(${limit}). 이 응답의 회의는 모두 ${to} 이전이고, 나머지 기간은 next_period_args(date_from=${resumeFrom})로 이어 조회하세요. 이 기간에 다음 쪽이 남아 있으면 그 쪽부터 받습니다(next_args는 늘 지금 실행할 한 단계입니다). 이어 받기 전에는 합계를 확정하지 마세요.`,
   };
 }
 

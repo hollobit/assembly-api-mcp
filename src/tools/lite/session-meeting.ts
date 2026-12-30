@@ -15,6 +15,7 @@ import { wasTruncated } from "../../api/request-context.js";
 import { handleAgendaMeetings } from "./meeting-agenda.js";
 import { sectionErrors, settle, type Row, type Section } from "./meeting-list.js";
 import { handleRecordList } from "./meeting-records.js";
+import { attachRelated, fetchExplanationsOf } from "./meeting-related.js";
 import { handleSubcommittees, SUBCOMMITTEE_LIST } from "./meeting-subcommittee.js";
 
 /** ERACO(제N대)로 조회하는 회의록 목록 API */
@@ -131,11 +132,13 @@ async function handleDetail(api: ApiClient, confId: string, params: MeetingParam
   const page = params.page ?? 1;
   const size = Math.min(params.page_size ?? DETAIL_SECTION_SIZE, maxPageSize);
   const byConf = { CONF_ID: confId, pIndex: page, pSize: size };
-  const [detail, billSection, agendaSection, appendixSection] = await Promise.all([
+  const [detail, billSection, agendaSection, appendixSection, related] = await Promise.all([
     api.fetchOpenAssembly("VCONFDETAIL", { CONF_ID: confId }),
     settle(api.fetchOpenAssembly(DETAIL_SECTION_APIS.bills, byConf)),
     settle(api.fetchOpenAssembly(DETAIL_SECTION_APIS.agenda, byConf)),
     settle(api.fetchOpenAssembly(DETAIL_SECTION_APIS.appendix, byConf)),
+    // 목록과 같은 옵션·같은 필드로 준다 (목록에서만 되고 상세에서는 무시되면 사용법이 종류마다 달라진다)
+    params.include_explanations ? fetchExplanationsOf(api, confId) : Promise.resolve({} as Record<string, unknown>),
   ]);
 
   const row = detail.rows[0];
@@ -146,6 +149,8 @@ async function handleDetail(api: ApiClient, confId: string, params: MeetingParam
   const coverage = detailCoverage(sections, page, size);
   const { notice, nextArgs } = detailNext(confId, coverage, page, size);
   const appendix = appendixSection.rows;
+  const { section_errors: relatedErrors, ...explanations } = related;
+  const failures = { ...((sectionErrors(sections).section_errors as Record<string, unknown> | undefined) ?? {}), ...((relatedErrors as Record<string, unknown> | undefined) ?? {}) };
 
   return {
     total: 1,
@@ -168,7 +173,8 @@ async function handleDetail(api: ApiClient, confId: string, params: MeetingParam
     ...(Object.keys(coverage).length > 0 ? { coverage } : {}),
     ...(notice ? { notice } : {}),
     ...(nextArgs ? { next_args: nextArgs } : {}),
-    ...sectionErrors(sections),
+    ...explanations,
+    ...(Object.keys(failures).length > 0 ? { section_errors: failures } : {}),
   };
 }
 
@@ -237,8 +243,11 @@ export async function handleMeeting(
   if (type === "토론회") return handleSeminars(api, params, pageSize);
 
   const listApi = RECORD_LIST_APIS[type];
-  if (!listApi) return handleAgendaMeetings(api, params, pageSize);
-  return type === "소위원회" ? handleSubcommittees(api, params, pageSize) : handleRecordList(api, listApi, params, pageSize);
+  const list = !listApi
+    ? await handleAgendaMeetings(api, params, pageSize)
+    : type === "소위원회" ? await handleSubcommittees(api, params, pageSize) : await handleRecordList(api, listApi, params, pageSize);
+  // 회의록ID가 있는 목록은 종류와 관계없이 여기서 부가 자료를 붙인다 (meeting-related)
+  return attachRelated(api, list, { meetingType: type, includeExplanations: params.include_explanations ?? false });
 }
 
 export { meetingPeriod } from "./meeting-period.js";

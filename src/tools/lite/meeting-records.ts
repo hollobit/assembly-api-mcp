@@ -6,7 +6,6 @@ import { type ApiClient } from "../../api/client.js";
 import { fetchAllRows, INCOMPLETE_NOTICE } from "../shared/fetch-all.js";
 import { contains, finishMeetingList, inRange, meetingDay, type Meeting, type Row } from "./meeting-list.js";
 import { recordAges, recordRange, type DateRange } from "./meeting-period.js";
-import { fetchRelated } from "./meeting-related.js";
 
 export interface RecordParams {
   readonly meeting_type?: string;
@@ -16,7 +15,6 @@ export interface RecordParams {
   readonly date_to?: string;
   readonly age?: number;
   readonly page?: number;
-  readonly include_explanations?: boolean;
 }
 
 function formatRecordRow(row: Row): Meeting {
@@ -91,7 +89,5 @@ export async function handleRecordList(
     total: !complete && !filtering ? Math.max(collected.upstreamTotal, total) : total,
     items,
     ...(complete ? {} : { notice: INCOMPLETE_NOTICE }),
-    // 부가 자료는 이 쪽에 실린 회의와 연결된 것만 붙인다 (meeting-related)
-    ...(await fetchRelated(api, { meetingType: params.meeting_type ?? "", items, ages, includeExplanations: params.include_explanations ?? false })),
   };
 }

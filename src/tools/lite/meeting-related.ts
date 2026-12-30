@@ -79,6 +79,47 @@ function explanations(api: ApiClient, items: readonly Meeting[], ages: readonly 
   );
 }
 
+function asResponse(loaded: readonly (readonly [string, Related])[]): Record<string, unknown> {
+  const failed = loaded.filter(([, r]) => r.error !== undefined).map(([name, r]) => [name, r.error]);
+  return {
+    ...Object.fromEntries(loaded.map(([name, r]) => [name, r.rows])),
+    related_scope: Object.fromEntries(loaded.map(([name, r]) => [name, r.scope])),
+    ...(failed.length > 0 ? { section_errors: Object.fromEntries(failed) } : {}),
+  };
+}
+
+/** 회의 1건의 첨부 설명 (상세 조회용). 서버에 회의록ID를 주고, 받은 뒤에도 같은 ID만 남긴다. */
+export async function fetchExplanationsOf(api: ApiClient, confId: string): Promise<Record<string, unknown>> {
+  const found = await gather(
+    [fetchAllRows(api, EXPLANATIONS, { CONF_ID: confId })],
+    (row) => String(row.CONF_ID ?? "") === confId,
+    { 기준: "이 회의의 회의록ID(CONF_ID)와 같은 첨부 설명", conf_ids: 1 },
+  );
+  return asResponse([["explanations", found]]);
+}
+
+type List = Readonly<Record<string, unknown>>;
+
+function agesOf(list: List): readonly number[] {
+  if (Array.isArray(list.ages)) return (list.ages as readonly unknown[]).filter((a): a is number => typeof a === "number");
+  return typeof list.age === "number" ? [list.age] : [];
+}
+
+/**
+ * 회의 목록에 부가 자료를 붙인다. 회의 종류와 관계없이 목록이 나가는 한 곳에서 부른다
+ * (종류마다 따로 붙이면 한 종류만 옵션을 읽고 나머지는 말없이 무시한다).
+ */
+export async function attachRelated(
+  api: ApiClient,
+  list: List,
+  request: Pick<RelatedRequest, "meetingType" | "includeExplanations">,
+): Promise<Record<string, unknown>> {
+  const items = Array.isArray(list.items) ? (list.items as readonly Meeting[]) : [];
+  const { section_errors: relatedErrors, ...related } = await fetchRelated(api, { ...request, items, ages: agesOf(list) });
+  const errors = { ...((list.section_errors as Record<string, unknown> | undefined) ?? {}), ...((relatedErrors as Record<string, unknown> | undefined) ?? {}) };
+  return { ...list, ...related, ...(Object.keys(errors).length > 0 ? { section_errors: errors } : {}) };
+}
+
 /** 이 쪽의 회의와 이어지는 부가 자료. 회의가 없으면 아무것도 붙이지 않는다. */
 export async function fetchRelated(api: ApiClient, request: RelatedRequest): Promise<Record<string, unknown>> {
   const { meetingType, items, ages, includeExplanations } = request;
@@ -90,10 +131,5 @@ export async function fetchRelated(api: ApiClient, request: RelatedRequest): Pro
   ];
   if (wanted.length === 0) return {};
   const loaded = await Promise.all(wanted.map(async ([name, pending]) => [name, await pending] as const));
-  const failed = loaded.filter(([, r]) => r.error !== undefined).map(([name, r]) => [name, r.error]);
-  return {
-    ...Object.fromEntries(loaded.map(([name, r]) => [name, r.rows])),
-    related_scope: Object.fromEntries(loaded.map(([name, r]) => [name, r.scope])),
-    ...(failed.length > 0 ? { section_errors: Object.fromEntries(failed) } : {}),
-  };
+  return asResponse(loaded);
 }
