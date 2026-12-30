@@ -124,7 +124,7 @@ describe.each(KINDS)("회의 목록 계약 — $type", (kind) => {
     expect(one.first.total).toBe(1);
   });
 
-  it("계약 3: next_args를 따라 이어 받으면 겹치지 않고, 합치면 전체 기간과 같다", async () => {
+  it("계약 3: next_period_args를 따라 이어 받으면 겹치지 않고, 합치면 전체 기간과 같다", async () => {
     const seen: string[] = [];
     let args: Record<string, unknown> | undefined = { date_from: "2021-01-01", date_to: "2025-12-31" };
     for (let step = 0; args && step < 10; step += 1) {
@@ -132,7 +132,7 @@ describe.each(KINDS)("회의 목록 계약 — $type", (kind) => {
       const [from, to] = periodOf(part.first, ["2021-01-01", "2025-12-31"]);
       expect(part.days.every((d) => d >= from && d <= to), `${from}~${to} 밖: ${part.days.join(",")}`).toBe(true);
       seen.push(...part.ids);
-      const next = part.first.next_args as Record<string, unknown> | undefined;
+      const next = part.first.next_period_args as Record<string, unknown> | undefined;
       if (next) expect(String(next.date_from) > to, "다음 기간이 이번 기간과 겹친다").toBe(true);
       args = next ? Object.fromEntries(Object.entries(next).filter(([k]) => k !== "type" && k !== "meeting_type")) : undefined;
     }

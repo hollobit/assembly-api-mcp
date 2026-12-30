@@ -89,7 +89,7 @@ const META_KEYS: ReadonlySet<string> = new Set([
   "period", "query", "notice", "bill_id", "petition_id", "page", "size", "api", "name",
   // 입력을 되돌려 주거나 조회 과정을 설명하는 값은 결과가 아니다
   "keywords", "keyword_totals", "ignored_filters", "fields", "coverage",
-  "ages", "sources", "requested_period", "next_args", "related_scope",
+  "ages", "sources", "requested_period", "next_args", "next_page_args", "next_period_args", "related_scope",
 ]);
 
 /** 도구가 coverage로 "전체 total건 중 returned건만 담았다"고 알린 항목이 있는지 */
@@ -196,7 +196,7 @@ export function shrinkToFit(payload: Payload, maxChars: number = MAX_RESPONSE_CH
 }
 
 /** 다시 받기 안내 접두어 (줄인 쪽을 더 작은 크기로 처음부터 받아야 할 때) */
-const REFETCH_PREFIX = "같은 범위 다시 받기";
+export const REFETCH_PREFIX = "같은 범위 다시 받기";
 
 /**
  * 목록을 kept건으로 줄인 뒤 이어받을 위치를 계산한다.

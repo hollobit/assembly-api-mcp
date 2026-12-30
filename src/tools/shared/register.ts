@@ -14,6 +14,7 @@ import { type AppConfig, hasAssemblyKey } from "../../config.js";
 import { runWithRequestNotes, type RequestLogSender } from "../../api/request-context.js";
 import { type Shortfall } from "../../api/request-context.js";
 import { trackArgs, withUnusedArgs } from "./unused-args.js";
+import { withNextStep } from "./next-step.js";
 import { formatToolError } from "../helpers.js";
 import { wrapError, wrapSuccess, type Payload } from "./envelope.js";
 import { hintsFor } from "./hints.js";
@@ -101,7 +102,7 @@ export function finalize(
   const noted = withUnusedArgs(parsed, unused);
   const payload = keyless ? noted : withShortfalls(noted, shortfalls);
   return toResult(
-    wrapSuccess(payload, {
+    withNextStep(wrapSuccess(payload, {
       keyless,
       truncated: truncated || (keyless && shortfalls.length > 0),
       hints: hintsFor(meta.name, args, payload, config.profile),
@@ -116,7 +117,7 @@ export function finalize(
             },
           }
         : {}),
-    }),
+    }), args),
     false,
   );
 }

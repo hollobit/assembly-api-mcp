@@ -185,7 +185,7 @@ describe("성질 3 — 조회하지 못한 범위가 있으면 OK도 NOT_FOUND�
       period: "2018-03-01~2021-12-31",
       requested_period: "2018-03-01~2026-05-31",
       coverage: { period_years: { total: 9, returned: 4 } },
-      next_args: { type: "meeting", meeting_type: "본회의", keyword: "인공지능", page_size: 30, date_from: "2022-01-01", date_to: "2026-05-31" },
+      next_period_args: { type: "meeting", meeting_type: "본회의", keyword: "인공지능", page_size: 30, date_from: "2022-01-01", date_to: "2026-05-31" },
     });
   });
 
