@@ -94,11 +94,28 @@ async function searchSource(
   const window = await fetchWindow(api, { code: source.code, keyword, offset, count: wanted, block });
   if (known !== undefined) {
     // 체험 모드는 표본 밖을 받을 수 없어 비어도 자료가 바뀐 것이 아니다
-    if (!api.keyless && (window.total !== known || window.rows.length === 0)) throw changed(window.total);
+    if (!api.keyless && (window.total !== known || window.rows.length === 0)) {
+      // 끝을 지난 위치를 물으면 총수가 0으로 온다. 지금의 건수는 1쪽에서 읽는다
+      throw changed(window.rows.length === 0 ? (await firstPage()).totalCount : window.total);
+    }
     return section(known, window.rows);
   }
   if (offset === 0 || window.rows.length > 0) return section(window.total, window.rows);
   return section((await firstPage()).totalCount, []);
+}
+
+/**
+ * 조회에 실패한 기관의 묶음. 위치와 함께 직전에 확인한 전체 건수(known_total)를 남긴다.
+ * 건수를 버리면 다시 시도하는 cursor가 "budget:25"가 되어, 복구된 뒤 자료 수가 달라졌는지 대조하지 못한다
+ * (26건이 27건이 되어도 그대로 이어 받아 앞 행을 빠뜨리고 한 행을 두 번 받는다).
+ */
+function failedSection(org: string, position: Position, reason: unknown): Record<string, unknown> {
+  return {
+    기관: org,
+    offset: position.offset,
+    ...(position.total !== undefined ? { known_total: position.total } : {}),
+    error: String(reason),
+  };
 }
 
 function isSection(value: unknown): value is Section {
@@ -139,7 +156,8 @@ function withCursor(given: Record<string, unknown>, keyless: boolean): Record<st
   const sections = SOURCE_KEYS.filter((key) => rest[key] !== undefined).map((key) => [key, rest[key]] as const);
   const positions = sections.map(([key, value]): readonly [string, Position] => {
     if (isSection(value)) return [key, { offset: value.offset + value.items.length, total: value.total }];
-    return [key, { offset: Number((value as { offset?: unknown }).offset ?? 0) }];
+    const failed = value as { offset?: unknown; known_total?: unknown };
+    return [key, { offset: Number(failed.offset ?? 0), ...(typeof failed.known_total === "number" ? { total: failed.known_total } : {}) }];
   });
   const cursor = formatCursor(positions, String(rest.keyword ?? ""));
   const advanced = sections.some(([, value]) => isSection(value) && value.items.length > 0);
@@ -180,7 +198,7 @@ export function registerResearchDataTool(
         .string()
         .regex(CURSOR_PATTERN, "cursor는 응답의 next_args.cursor를 그대로 넘깁니다 (예: budget:37/486)")
         .optional()
-        .describe("이어받기 위치. 응답의 next_args.cursor를 그대로 넘깁니다 (기관:받은 건수/전체, 쉼표로 구분). 그 검색(keyword·source)에서만 쓸 수 있고, 그 사이 자료가 바뀌었으면 거절됩니다. 주면 page는 쓰지 않습니다"),
+        .describe("이어받기 위치. 응답의 next_args.cursor를 그대로 넘깁니다 (기관:받은 건수/전체, 쉼표로 구분). 그 검색(같은 keyword와 source)에서만 쓸 수 있고, 그 사이 자료가 바뀌었으면 거절됩니다. keyword나 source를 바꾸면 새 검색이니 cursor와 page를 빼세요. 주면 page는 쓰지 않습니다"),
     },
     async (params) => {
       try {
@@ -193,6 +211,12 @@ export function registerResearchDataTool(
         const pageStart = given ? 0 : ((params.page ?? 1) - 1) * pSize;
         if (given?.mark !== undefined && given.mark !== queryMark(params.keyword)) {
           return formatToolError(staleCursor(`이 cursor는 다른 검색어로 받은 것입니다(지금 검색어: "${params.keyword}").`));
+        }
+        // cursor는 그것을 받은 기관 범위에서만 쓴다. 예산정책처만 받던 cursor를 전체 검색에 넘기면
+        // 다른 기관은 처음부터, 예산정책처만 26번째부터 시작해 "전체 검색"처럼 보이는 응답에서 앞 행이 빠진다.
+        const missing = given ? targets.filter((key) => !given.positions.has(key)) : [];
+        if (missing.length > 0) {
+          return formatToolError(staleCursor(`이 cursor는 다른 검색 대상(source)에서 받은 것입니다(cursor에 없는 기관: ${missing.join(", ")}). source를 바꿨으면 새 검색입니다.`));
         }
         const positionOf = (key: SourceKey): Position => given?.positions.get(key) ?? { offset: pageStart };
 
@@ -217,12 +241,14 @@ export function registerResearchDataTool(
               key,
               r.status === "fulfilled"
                 ? r.value
-                : { 기관: SOURCE_APIS[key].org, offset: positionOf(key).offset, error: String(r.reason) },
+                : failedSection(SOURCE_APIS[key].org, positionOf(key), r.reason),
             ];
           }),
         );
+        // 실패한 기관은 직전에 확인한 건수로 더한다 (같은 검색의 total이 실패한 응답에서만 줄지 않도록).
+        // 처음부터 실패해 건수를 모르는 기관은 더하지 못한다: 그 기관의 묶음에 known_total이 없다.
         const total = settled.reduce(
-          (sum, r) => sum + (r.status === "fulfilled" ? Number(r.value.total ?? 0) : 0),
+          (sum, r, i) => sum + (r.status === "fulfilled" ? Number(r.value.total ?? 0) : positionOf(targets[i]).total ?? 0),
           0,
         );
 

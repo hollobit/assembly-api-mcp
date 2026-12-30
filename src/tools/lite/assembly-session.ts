@@ -66,6 +66,8 @@ export function registerAssemblySessionTool(server: McpServer, config: AppConfig
       lang: z.enum(["en"]).optional().describe("언어: en이면 영문 API 사용 (schedule 모드만 지원)"),
       age: z.number().optional().describe(`대수 (기본: ${CURRENT_AGE} = 제${CURRENT_AGE}대 국회). meeting 모드에서 날짜를 주고 대수를 빼면 그 날짜가 속한 대수를 조회하고 결과의 age/ages로 알린다`),
       page: pageParam("페이지 번호 (기본: 1)"),
+      snapshot: z.string().regex(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/, "snapshot은 응답의 next_args가 준 값을 그대로 넘깁니다").optional()
+        .describe("meeting 모드에서 다음 쪽을 받을 때 응답의 next_args가 주는 값(목록의 수집 시각). 쪽을 넘기는 동안 같은 목록을 쓰게 한다. 직접 만들지 말고, 조건을 바꾸거나 처음부터 받을 때는 뺀다. 그 목록이 더 없으면 INVALID_PARAMETER"),
       page_size: pageSizeParam("페이지 크기 (기본: 20, 최대: 100)"),
     },
     async (params) => {

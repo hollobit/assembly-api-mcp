@@ -19,6 +19,7 @@ import {
   fetchProposers,
   formatBillCore,
   formatLifecycle,
+  summarizeStatus,
   type ResolvedBill,
 } from "../shared/bill-lookup.js";
 import {
@@ -29,6 +30,7 @@ import {
   fetchLawCommitteeMeetings,
   fetchMinutes,
 } from "../shared/bill-sections.js";
+import { lawNameOf } from "../lite/bill-suggest.js";
 import { pageSizeParam } from "../shared/paging.js";
 import { registerAssemblyTool } from "../shared/register.js";
 import { fetchWhole } from "../shared/fetch-whole.js";
@@ -158,11 +160,39 @@ async function buildResponse(
 
   return {
     bill_id: billId,
+    // 어떤 항목을 골랐든 싣는다: 안내(next)가 표시 항목과 따로 처리 결과를 알아야 한다
+    disposition: dispositionOf(bill, age),
     ...(selected.has("detail") ? { detail: detailCore(bill, wantsSummary) } : {}),
     ...(selected.has("lifecycle") ? { lifecycle: formatLifecycle(bill.row) } : {}),
     ...settled,
     // 목록을 page_size에서 끊었으면 전체 건수와 담은 건수를 알린다 (다 본 것으로 읽히지 않게)
     ...(Object.keys(coverage).length > 0 ? { coverage } : {}),
+  };
+}
+
+const ABSORBED = "대안반영폐기";
+
+/**
+ * 이 의안이 어떻게 끝났는지. fields로 무엇을 골랐든 싣는다.
+ * 대안에 반영되어 폐기된 원안은 본회의에서 표결하지 않는다(표결은 대안에서 한다). 표결만 고른 응답이
+ * 이 사실을 모르면 빈 표결을 "표결 없음"으로 읽거나 원안에 의원별 표결을 다시 묻게 된다.
+ */
+
+function dispositionOf(bill: ResolvedBill, age: number): Record<string, unknown> {
+  const { row } = bill;
+  const status = summarizeStatus(row);
+  const absorbed = [status, row.JRCMIT_PROC_RSLT, row.RGS_CONF_RSLT].some((value) => String(value ?? "").includes(ABSORBED));
+  if (!absorbed) return { 처리상태: status, 대안반영폐기: false };
+  const committee = String(row.JRCMIT_NM ?? "").trim();
+  const lawName = lawNameOf(String(row.BILL_NM ?? row.BILL_NAME ?? ""));
+  // 원안과 대안을 잇는 자료는 없다. 대안은 원안과 이름이 다를 수 있어(제정안은 특히) 법률명으로는 놓친다.
+  // 같은 대수, 같은 소관위원회의 대안 목록을 주고 소관위 처리일로 고르게 한다.
+  const search = committee ? { committee, age, bill_type: "alternative" } : lawName ? { bill_name: lawName, age, bill_type: "alternative" } : undefined;
+  return {
+    처리상태: status,
+    대안반영폐기: true,
+    ...(row.JRCMIT_PROC_DT ? { 소관위_처리일: row.JRCMIT_PROC_DT } : {}),
+    ...(search ? { 대안_검색: search } : {}),
   };
 }
 

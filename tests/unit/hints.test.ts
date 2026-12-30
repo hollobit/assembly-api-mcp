@@ -91,7 +91,20 @@ describe("의안 상세: 대안반영폐기된 원안에는 표결 조회를 권
     const lines = next(payload);
     expect(lines).not.toContain('type="vote"');
     expect(lines).toContain("대안");
-    expect(lines).toContain('bill_type=\"all\"');
+    expect(lines).toContain('bill_type="alternative"');
+  });
+
+  // 1.1.17 검토: 표결·요약·회의록만 고른 응답에는 detail도 lifecycle도 없어 원안의 표결 조회를 권했다
+  it("도구가 늘 싣는 disposition으로 알고, 대안을 같은 대수에서 찾는 인자를 준다", () => {
+    const search = { committee: "과학기술정보방송통신위원회", age: 22, bill_type: "alternative" };
+    const lines = next({ vote: null, disposition: { 처리상태: "본회의 대안반영폐기", 대안반영폐기: true, 대안_검색: search } });
+    expect(lines).not.toContain('type="vote"');
+    expect(lines).toContain(`assembly_bill(${JSON.stringify(search)})`);
+    expect(lines).toContain('"age":22');
+  });
+
+  it("disposition이 대안반영폐기가 아니면 표결 조회를 안내한다", () => {
+    expect(next({ disposition: { 처리상태: "본회의 원안가결", 대안반영폐기: false } })).toContain('type="vote"');
   });
 
   it("그 밖의 의안에는 전과 같이 표결 조회를 안내한다", () => {

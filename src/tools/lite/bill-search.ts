@@ -220,7 +220,14 @@ async function suggestionsFor(api: ApiClient, params: SearchParams, total: numbe
   }
 }
 
+/** 후보의 bills에는 반영되지 않는 이번 검색의 조건 (후보는 대수와 법률명만으로 찾는다) */
+const NARROWING = ["committee", "proposer", "status", "bill_type", "propose_date_from", "propose_date_to"] as const;
+
 function suggestionHint(suggestions: readonly SearchSuggestion[]): string {
+  const narrowed = NARROWING.filter((key) => {
+    const value = suggestions[0].args[key];
+    return value !== undefined && value !== "all";
+  });
   const sampled = suggestions.some((suggestion) => suggestion.at_least);
   const repealed = suggestions.filter((suggestion) => suggestion.repeal_bills !== undefined).map((suggestion) => suggestion.bill_name);
   return [
@@ -228,6 +235,9 @@ function suggestionHint(suggestions: readonly SearchSuggestion[]): string {
     `후보(suggestions)의 args로 다시 검색하세요: assembly_bill(${JSON.stringify(suggestions[0].args)}). args는 이번 검색의 대수·발의 유형 같은 조건을 그대로 두고 bill_name만 바꾼 것입니다.`,
     "후보는 같은 대수의 통합 검색에서 찾은 제안이며 검색 결과가 아닙니다.",
     `bills는 그 법률명으로 찾은 앞 100건 안의 의안 수입니다${sampled ? "(at_least=true인 후보는 더 있습니다)" : ""}. 그 법률의 모든 개정안을 센 것이라 별칭이 가리키는 특정 개정만의 수가 아닙니다.`,
+    ...(narrowed.length > 0
+      ? [`bills에는 이번 검색의 ${narrowed.join("·")} 조건이 반영되지 않습니다(대수와 법률명만으로 센 수). args로 다시 검색한 결과의 total이 조건을 반영한 수이며 0건일 수도 있습니다.`]
+      : []),
     ...(repealed.length > 0
       ? [`${repealed.join(", ")}에는 폐지법률안이 있습니다(repeal_bills). 의안이 검색된다고 그 법률이 지금 시행 중인 것은 아니니, 폐지안의 처리 결과와 현행 여부를 따로 확인하세요.`]
       : []),

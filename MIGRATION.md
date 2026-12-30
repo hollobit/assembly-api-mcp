@@ -27,6 +27,10 @@
 | 응답이 줄었을 때 `next`의 "같은 범위 다시 받기"를 보고 그 쪽을 버림 (1.1.14) | 다음 위치가 맞지 않으면 그 쪽의 첫 행부터 다시 안내 | 그 안내는 없어짐. 늘 "다음 페이지"이고 받은 응답을 그대로 이어 붙임. 줄어든 쪽은 전보다 몇 건 덜 담길 수 있음 |
 | `next_period_args`나 회의 상세 `next_args`에 옵션을 직접 다시 넣음 (1.1.14) | `include_explanations`·`age` 등이 빠져 있음 | 이번에 쓴 인자가 모두 들어 있음. 다시 넣지 않아도 됨 |
 | `audit_reports=[]`를 "결과보고서 없음"으로 읽음 (1.1.14) | 구분할 방법 없음 | `related_scope.audit_reports.unmatched`가 있으면 이름으로 잇지 못한 것. `same_year_committees`에서 바뀐 위원회 이름을 확인 |
+| 회의 목록의 다음 쪽을 `page`만 바꿔 직접 요청 (1.1.18) | 쪽마다 그때의 목록에서 잘라 줌 | 그대로 동작하지만 목록이 중간에 바뀌면 중복·누락이 생김. 응답의 `next_args`를 그대로 넘기면 `snapshot`이 함께 가서 같은 목록을 씀. `snapshot`이 거절되면(`INVALID_PARAMETER`) `snapshot`과 `page`를 빼고 1쪽부터 다시 받을 것 |
+| `research_data`의 `cursor`를 `source`를 바꿔 다시 씀 (1.1.18) | 일부 기관만 담긴 `cursor`도 받음 | `cursor`에 없는 기관이 검색 대상에 있으면 `INVALID_PARAMETER`. `keyword`·`source`를 바꾸면 `cursor`와 `page`를 뺄 것 |
+| `research_data`의 실패한 기관 묶음·`retry_cursor`를 읽음 (1.1.18) | `{기관, offset, error}`, `budget:25` | 직전 건수가 있으면 `known_total`과 `budget:25/26`. 복구 뒤 건수가 다르면 거절. `total`은 그 건수를 더한 값 |
+| `bill_detail` 응답의 최상위 키를 고정으로 가정 (1.1.18) | 고른 항목만 | `disposition`이 늘 실림. 대안반영폐기된 원안의 안내는 고른 항목과 무관하게 대안을 가리킴 |
 | `research_data`의 `cursor`를 직접 만들거나 다른 검색에 다시 씀 (1.1.17) | 형식만 맞으면 받음. 검색어가 달라도 0행과 같은 `cursor`를 `OK`로 돌려줌 | `cursor` 끝에 `;q=…`(검색어 지문)가 붙음. 다른 검색어에 쓰거나 적힌 전체 건수가 지금과 다르면 `INVALID_PARAMETER`. `cursor`를 빼고 처음부터 다시 받을 것. 지문 없는 `cursor`도 받지만 건수는 검사함 |
 | `research_data`에서 `next_args`가 없으면 끝난 것으로 봄 (1.1.17) | 실패한 기관만 남아도 `next_args` | 실패한 기관만 남으면 `next_args` 없이 `status`가 `INCOMPLETE`이고 `retry_cursor`가 실림. 끝났는지는 `status`로 판단 |
 | `assembly_bill` 후보의 `bill_name`만 꺼내 다시 검색 (1.1.17) | `suggestions[].bill_name`, `bills` | `suggestions[].args`를 그대로 넘길 것(대수·발의 유형 유지). `bills`가 일부만 센 값이면 `at_least: true` |

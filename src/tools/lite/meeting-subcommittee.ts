@@ -11,7 +11,7 @@
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES } from "../../api/codes.js";
 import { INCOMPLETE_NOTICE } from "../shared/fetch-all.js";
-import { agendaMeta, collectAgendaMeetings, type AgendaParams } from "./meeting-agenda.js";
+import { agendaMeta, collectAgendaMeetings, isStaleSnapshot, type AgendaParams } from "./meeting-agenda.js";
 import { finishMeetingList, meetingDay, meetingKey, reason, uniqueMeetings, type Meeting } from "./meeting-list.js";
 import { effectiveRange, meetingPeriod } from "./meeting-period.js";
 import { collectRecords, type RecordParams } from "./meeting-records.js";
@@ -73,6 +73,8 @@ export async function handleSubcommittees(
   // 위원회 회의 목록이 한 번에 받을 수 있는 기간을 정한다. 전용 목록은 그 기간을 그대로 따른다
   // (각자 정하면 한쪽만 잘린 기간을 써서, 이어 받는 기간과 회의가 겹친다).
   const [general] = await Promise.allSettled([collectAgendaMeetings(api, params, meetingPeriod(params), "위원회")]);
+  // 이어 받던 목록이 없어졌으면 일부 실패로 넘기지 않고 처음부터 받게 한다
+  if (general.status === "rejected" && isStaleSnapshot(general.reason)) throw general.reason;
   const range = effectiveRange(general.status === "fulfilled" ? general.value.period : meetingPeriod(params));
   // (인자를 펼쳐 넘기지 않는다: 펼치면 읽지 않은 인자까지 쓴 것으로 잡혀 ignored_filters에서 빠진다)
   const [dedicated] = await Promise.allSettled([collectRecords(api, SUBCOMMITTEE_LIST, params, range)]);
