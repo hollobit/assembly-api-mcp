@@ -178,6 +178,24 @@ async function handleDetail(api: ApiClient, confId: string, params: MeetingParam
   };
 }
 
+/** 회의 상세에서 page/page_size로 함께 넘기는 하위 목록 */
+export const DETAIL_LISTS: readonly string[] = ["bills", "agenda", "appendix"];
+
+/**
+ * 응답이 길어 하위 목록이 줄었으면 "다음 쪽"·"마지막 쪽" 안내는 줄기 전의 위치를 말한다.
+ * 이어받을 위치는 truncated와 next_args에 있으므로 안내를 그쪽으로 돌린다.
+ */
+export function detailNoticeAfterCut(payload: Record<string, unknown>): Record<string, unknown> {
+  const omitted = (payload.truncated as { omitted?: Record<string, number> } | undefined)?.omitted ?? {};
+  if (!payload.detail || !DETAIL_LISTS.some((name) => omitted[name] !== undefined)) return payload;
+  const compare = /전체를 대조하려면.*$/.exec(typeof payload.notice === "string" ? payload.notice : "")?.[0];
+  const notice = [
+    "응답이 길어 이 회의의 하위 목록(의안·안건·부록)을 같은 위치까지만 담았습니다. 이어 받을 위치는 truncated의 안내와 next_args를 따르세요(이 응답의 다음 행부터 시작합니다).",
+    compare,
+  ].filter((part): part is string => typeof part === "string").join(" ");
+  return { ...payload, notice };
+}
+
 // -- 인사청문 요청안·토론회 -----------------------------------------------------
 
 async function handleHearingRequests(

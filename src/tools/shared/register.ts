@@ -36,6 +36,11 @@ export interface ToolMeta {
    * 도구가 만들 때의 목록을 가리킨 채로 남는다. 줄어든 목록에 다시 맞출 것이 있는 도구가 준다.
    */
   readonly finish?: (payload: Record<string, unknown>) => Record<string, unknown>;
+  /**
+   * 응답에서 page/page_size로 이어 받는 목록의 위치("items", "budget.items" 꼴). 주지 않으면 최상위 items 하나다.
+   * 쪽 목록이 여럿이거나 items가 아닌 도구가 준다. 빠뜨리면 그 목록은 줄어도 이어받을 위치가 안내되지 않는다.
+   */
+  readonly pagedLists?: (payload: Record<string, unknown>) => readonly string[];
 }
 
 interface TextResult {
@@ -106,12 +111,13 @@ export function finalize(
   // 체험 모드의 부족분은 표본 한도 때문이므로 LIMITED로 알린다. 그 밖에는 coverage로 옮겨 TRUNCATED가 된다.
   const noted = withUnusedArgs(parsed, unused);
   const payload = keyless ? noted : withShortfalls(noted, shortfalls);
-  const finish = meta.finish ?? ((wrapped: Record<string, unknown>) => wrapped);
   return toResult(
-    withNextStep(finish(wrapSuccess(payload, {
+    withNextStep(wrapSuccess(payload, {
       keyless,
       truncated: truncated || (keyless && shortfalls.length > 0),
       hints: hintsFor(meta.name, args, payload, config.profile),
+      ...(meta.finish ? { finish: meta.finish } : {}),
+      ...(meta.pagedLists ? { pagedLists: meta.pagedLists } : {}),
       // page 인자가 없는 도구(discover_apis 등)는 이어받을 쪽이 없다
       ...(meta.paged
         ? {
@@ -123,7 +129,7 @@ export function finalize(
             },
           }
         : {}),
-    })), args),
+    }), args),
     false,
   );
 }

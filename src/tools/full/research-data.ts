@@ -15,6 +15,7 @@ import { API_CODES } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
 import { registerAssemblyTool } from "../shared/register.js";
 import { pageParam, pageSizeParam } from "../shared/paging.js";
+import { sectionLists } from "../shared/paged-fit.js";
 
 interface SourceInfo {
   readonly code: string;
@@ -49,6 +50,24 @@ function formatRow(row: Row): Record<string, unknown> {
   };
 }
 
+/**
+ * 기관의 전체 건수. 자료가 끝난 기관은 뒤쪽을 요청하면 행도 총수도 없이 온다.
+ * 그 값을 그대로 더하면 같은 검색의 total이 쪽마다 줄어든다(1쪽 656 → 7쪽 486).
+ * 어느 쪽에서든 1쪽과 같은 총수를 싣도록, 빈 쪽은 1쪽에 물어 채운다(1쪽부터 따라온 호출이면 캐시에 있다).
+ */
+async function totalOf(
+  api: ApiClient,
+  source: SourceInfo,
+  keyword: string,
+  page: number,
+  pSize: number,
+  result: { readonly totalCount: number; readonly rows: readonly unknown[] },
+): Promise<number> {
+  if (page === 1 || result.rows.length > 0) return result.totalCount;
+  const first = await api.fetchOpenAssembly(source.code, { MTR_TTL: keyword, pIndex: 1, pSize });
+  return first.totalCount;
+}
+
 async function searchSource(
   api: ApiClient,
   source: SourceInfo,
@@ -63,7 +82,7 @@ async function searchSource(
   });
   return {
     기관: source.org,
-    total: result.totalCount,
+    total: await totalOf(api, source, keyword, page, pSize, result),
     items: result.rows.map(formatRow),
   };
 }
@@ -81,6 +100,8 @@ export function registerResearchDataTool(
       name: "research_data",
       title: "국회 연구자료 검색",
       description: "국회 소속 기관의 연구자료·보고서를 제목으로 통합 검색합니다. 국회도서관, 입법조사처, 예산정책처, 국회사무처 발간물, 국회미래연구원을 한 번에 조회.",
+      // 기관별 목록이 같은 page/page_size로 함께 넘어간다
+      pagedLists: sectionLists,
     },
     {
       keyword: z.string().describe("제목 검색어 (부분 일치, 예: 인공지능)"),

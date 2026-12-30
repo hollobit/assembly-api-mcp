@@ -12,7 +12,7 @@ import { CURRENT_AGE } from "../../api/codes.js";
 import { formatToolError } from "../helpers.js";
 import { handleSchedule } from "./session-schedule.js";
 import { handleVote } from "./session-vote.js";
-import { handleMeeting } from "./session-meeting.js";
+import { DETAIL_LISTS, detailNoticeAfterCut, handleMeeting } from "./session-meeting.js";
 import { trimRelatedToItems } from "./meeting-related.js";
 import { registerAssemblyTool } from "../shared/register.js";
 import { pageParam, pageSizeParam } from "../shared/paging.js";
@@ -42,7 +42,9 @@ export function registerAssemblySessionTool(server: McpServer, config: AppConfig
       title: "일정·회의록·표결",
       description: "국회 일정·회의록·표결을 조회합니다. type=schedule로 일정, meeting으로 회의록, vote로 표결. 자동 감지 가능.",
       // 응답이 길어 회의 목록이 줄면 부가 자료도 남은 회의에 맞춘다
-      finish: trimRelatedToItems,
+      finish: (payload) => detailNoticeAfterCut(trimRelatedToItems(payload)),
+      // 회의 상세는 의안·안건·부록이 같은 page/page_size로 함께 넘어간다
+      pagedLists: (payload) => (payload.detail ? DETAIL_LISTS.filter((name) => Array.isArray(payload[name])) : Array.isArray(payload.items) ? ["items"] : []),
     },
     {
       type: z.enum(["schedule", "meeting", "vote"]).optional()
