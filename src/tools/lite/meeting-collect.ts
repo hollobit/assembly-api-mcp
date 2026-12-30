@@ -8,6 +8,11 @@
  *   2. 한 번에 받기에 많으면 더 잘게 나눈다 (연 → 월 → 일).
  *   3. 앞에서부터 한 응답의 행 예산만큼만 받고, 남은 기간은 어디서부터인지 돌려준다.
  * 받은 구간은 늘 앞에서부터 이어진 한 덩어리라, 남은 기간을 이어 조회하면 같은 집합이 된다.
+ *
+ * 첫 조회의 시간은 거의 전부 상위 API에서 행을 내려받는 시간이다(2024년 위원회: 23회 요청, 7.5MB, 압축 없음).
+ * 동시 요청 수를 늘려도 빨라지지 않는다(6·10·16으로 재도 같다). 줄일 수 있는 것은 기다리는 틈뿐이라,
+ * 전체가 예산 안에 든다는 것을 첫 쪽들로 알게 되면 구간이 정해지는 대로 나머지 쪽을 바로 받기 시작한다
+ * (모든 구간의 첫 쪽이 끝나기를 기다리는 동안 비어 있던 요청 자리를 쓴다).
  */
 
 import { type ApiClient, type ApiResult } from "../../api/client.js";
@@ -117,28 +122,37 @@ function probe<Q>(options: CollectOptions<Q>, prefix: string): Promise<readonly 
 const leafOf = <Q>(prefix: string, probes: readonly Probe<Q>[]): Leaf<Q> =>
   ({ prefix, probes, cost: probes.reduce((sum, p) => sum + costOf(p.first), 0) });
 
-/** 첫 쪽을 본 접두를 한 번에 받을 수 있는 구간들로 푼다. */
-async function expand<Q>(options: CollectOptions<Q>, prefix: string, probes: readonly Probe<Q>[]): Promise<readonly Leaf<Q>[]> {
+type OnLeaf<Q> = (leaf: Leaf<Q>) => void;
+
+/** 첫 쪽을 본 접두를 한 번에 받을 수 있는 구간들로 푼다. 구간이 정해질 때마다 onLeaf로 알린다. */
+async function expand<Q>(options: CollectOptions<Q>, prefix: string, probes: readonly Probe<Q>[], onLeaf?: OnLeaf<Q>): Promise<readonly Leaf<Q>[]> {
   const limit = SPLIT_ABOVE[prefix.length];
   // 일부만 주는 상위 API(체험 모드)는 잘게 나눠도 더 받지 못한다. 요청만 늘어나므로 나누지 않는다.
   const tooMany = limit !== undefined && probes.some((p) => p.first && !isSampled(p.first) && p.first.totalCount > limit);
   const children = tooMany ? childPrefixes(prefix, options.range) : [];
-  if (children.length === 0) return [leafOf(prefix, probes)];
-  return (await Promise.all(children.map(async (child) => expand(options, child, await probe(options, child))))).flat();
+  if (children.length === 0) {
+    const leaf = leafOf(prefix, probes);
+    onLeaf?.(leaf);
+    return [leaf];
+  }
+  return (await Promise.all(children.map(async (child) => expand(options, child, await probe(options, child), onLeaf)))).flat();
 }
 
 /**
  * 접두들을 구간으로 푼다. 예산을 넘긴 뒤의 접두는 풀지 않는다: 어차피 이번 응답에 담지 못하는데,
  * 풀려면 해마다 열두 달의 첫 쪽(각 1,000행)을 받아야 한다. 풀지 않은 접두는 이어 받을 날짜를 정하는 데만 쓴다.
  */
-async function resolveInOrder<Q>(options: CollectOptions<Q>, budget: number): Promise<readonly Leaf<Q>[]> {
+async function resolveInOrder<Q>(options: CollectOptions<Q>, budget: number, startEarly: OnLeaf<Q>): Promise<readonly Leaf<Q>[]> {
   const { prefixes } = options;
   const top = await Promise.all(prefixes.map((prefix) => probe(options, prefix)));
+  // 접두의 전체 건수는 그 아래 구간들의 합이다. 다 합쳐도 예산 안이면 어느 구간도 빠지지 않으니 기다릴 이유가 없다.
+  const allFit = top.flat().reduce((sum, p) => sum + costOf(p.first), 0) <= budget;
+  const onLeaf = allFit ? startEarly : undefined;
   const leaves: Leaf<Q>[] = [];
   let spent = 0;
   let index = 0;
   for (; index < prefixes.length && spent <= budget; index += 1) {
-    const expanded = await expand(options, prefixes[index], top[index]);
+    const expanded = await expand(options, prefixes[index], top[index], onLeaf);
     leaves.push(...expanded);
     spent += expanded.reduce((sum, leaf) => sum + leaf.cost, 0);
   }
@@ -157,14 +171,22 @@ function withinBudget<Q>(leaves: readonly Leaf<Q>[], budget: number): readonly L
 export async function collectByPrefix<Q>(options: CollectOptions<Q>): Promise<PrefixCollection<Q>> {
   const { apiCode, paramsOf, budget = MAX_ROWS_PER_RESPONSE } = options;
   const { api, sent } = throttled(options.api, MAX_CONCURRENT_REQUESTS);
-  const leaves = await resolveInOrder({ ...options, api }, budget);
-  const kept = withinBudget(leaves, budget);
-  const collected = await Promise.all(kept.flatMap((leaf) => leaf.probes.map((probe): Promise<Collected<Q>> => {
+  // 조회 하나의 나머지 쪽은 한 번만 받는다 (일찍 시작한 것을 마지막에 다시 받지 않게)
+  const started = new Map<Probe<Q>, Promise<Collected<Q>>>();
+  const rest = (probe: Probe<Q>): Promise<Collected<Q>> => {
+    const running = started.get(probe);
+    if (running) return running;
     const { query, first, error } = probe;
-    if (!first) return Promise.resolve({ query, error });
-    return fetchRemaining(api, apiCode, paramsOf(query), first, MAX_LEAF_ROWS)
-      .then((result) => ({ query, result }), (failure: unknown) => ({ query, error: failure }));
-  })));
+    const fresh: Promise<Collected<Q>> = first
+      ? fetchRemaining(api, apiCode, paramsOf(query), first, MAX_LEAF_ROWS)
+        .then((result) => ({ query, result }), (failure: unknown) => ({ query, error: failure }))
+      : Promise.resolve({ query, error });
+    started.set(probe, fresh);
+    return fresh;
+  };
+  const leaves = await resolveInOrder({ ...options, api }, budget, (leaf) => leaf.probes.forEach((probe) => void rest(probe)));
+  const kept = withinBudget(leaves, budget);
+  const collected = await Promise.all(kept.flatMap((leaf) => leaf.probes.map(rest)));
   const next = leaves[kept.length];
   return { collected, requests: sent(), ...(next ? { resumeFrom: periodEdge(next.prefix, "first") } : {}) };
 }

@@ -7,6 +7,7 @@ import { API_CODES } from "../../api/codes.js";
 import { mcpLogger } from "../../api/mcp-logger.js";
 import { type FetchAllResult } from "../shared/fetch-all.js";
 import { collectByPrefix, type Collected } from "./meeting-collect.js";
+import { todayKst } from "./session-schedule.js";
 import { contains, finishMeetingList, reason, type Meeting, type Row } from "./meeting-list.js";
 import {
   agendaQueries, daysIn, effectiveRange, MAX_YEARLY_QUERIES, meetingPeriod, nextDay, prevDay, type DateRange, type MeetingPeriod,
@@ -16,6 +17,19 @@ import {
 const MAX_AGENDA_PER_MEETING = 8;
 /** 같은 조건의 다음 쪽이 안건 행을 다시 받아 묶지 않도록, 묶은 결과를 잠깐 둔다 (초) */
 const COLLECTION_TTL_SECONDS = 120;
+/**
+ * 끝난 지 오래된 기간의 수집 결과를 두는 시간. 지난 해의 회의 목록은 더 바뀌지 않는데 2분 뒤에 버리면,
+ * 같은 해를 다시 물을 때마다 수 초짜리 첫 조회를 되풀이한다(원자료 쪽은 커서 캐시에 남지 않는다).
+ */
+const CLOSED_PERIOD_TTL_SECONDS = 6 * 3600;
+/** 회의록·부록이 뒤늦게 올라오는 기간. 종료일이 이보다 더 지났으면 끝난 기간으로 본다. */
+const CLOSED_AFTER_DAYS = 90;
+
+/** 수집 결과를 캐시에 둘 시간: 끝난 지 오래된 기간은 길게, 아직 바뀔 수 있는 기간은 짧게 */
+export function collectionTtl(rangeTo: string, today: string = todayKst()): number {
+  const days = (Date.parse(today) - Date.parse(rangeTo)) / 86_400_000;
+  return Number.isFinite(days) && days > CLOSED_AFTER_DAYS ? CLOSED_PERIOD_TTL_SECONDS : COLLECTION_TTL_SECONDS;
+}
 
 const MATCH_NAME = "회의명";
 const MATCH_AGENDA = "안건";
@@ -283,7 +297,7 @@ function collectOnce(api: ApiClient, scope: CollectionScope, key: string, cache:
   const started = Date.now();
   const fresh = collectFresh(api, scope)
     .then((raw) => {
-      if (!raw.agendaRows && !raw.failed) cache?.set(key, raw, COLLECTION_TTL_SECONDS);
+      if (!raw.agendaRows && !raw.failed) cache?.set(key, raw, collectionTtl(scope.range.to));
       // 느린 첫 조회의 원인을 가릴 수 있게 남긴다 (상위 API를 얼마나 불렀고 얼마나 걸렸는지)
       mcpLogger.log("debug", "meeting-collect", `${scope.range.from}~${scope.range.to} 회의 ${String(raw.meetings.length)}건, 상위 요청 ${String(raw.requests)}회, 안건 ${String(raw.rows)}행, ${String(Date.now() - started)}ms`);
       return raw;

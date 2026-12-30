@@ -50,7 +50,10 @@ export function withNextStep(payload: Payload, args: Args): Payload {
   const nextPage = pageStep(payload, used);
   // 다음 기간은 1쪽부터다
   const nextPeriod = isArgs(payload.next_period_args) ? { ...firstPage, ...payload.next_period_args } : undefined;
-  const own = isArgs(payload.next_args) ? { ...used, ...payload.next_args } : undefined;
+  // 도구가 undefined로 준 인자는 다음 단계에 쓰지 않는 값이다 (cursor로 넘어가면 page는 뺀다)
+  const own = isArgs(payload.next_args)
+    ? Object.fromEntries(Object.entries({ ...used, ...payload.next_args }).filter(([, value]) => value !== undefined))
+    : undefined;
   const step = nextPage ?? nextPeriod ?? own;
   if (!step) return payload;
   return {

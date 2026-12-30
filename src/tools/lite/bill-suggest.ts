@@ -4,10 +4,14 @@
  * 의안명 검색은 의안명에 들어 있는 표기 그대로만 찾는다. "인공지능기본법"처럼 붙여 쓴 약칭은 0건이 나오고,
  * 호출자는 없다고 읽기 쉽다. 0건일 때 약칭을 핵심어(인공지능)와 법 종류(기본법)로 나눠 통합 검색을 한 번 더 하고,
  * 핵심어가 들어 있고 같은 종류로 끝나는 법률명을 후보로 돌려준다. 후보는 제안일 뿐 검색 결과가 아니다.
+ *
+ * "김영란법"·"노란봉투법"처럼 정식 법률명과 겹치는 글자가 없는 별칭은 풀어서 찾을 수 없다.
+ * 이런 이름은 별칭 표(law-aliases)에서 먼저 찾고, 그 법률의 의안이 해당 대수에 있을 때만 후보로 낸다.
  */
 
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
+import { lawNamesOfAlias } from "./law-aliases.js";
 
 export interface LawNameSuggestion {
   /** 그대로 bill_name에 넣을 수 있는 법률명 */
@@ -62,12 +66,28 @@ async function candidates(api: ApiClient, query: string, core: string, kind: str
     .map(([bill_name, bills]) => ({ bill_name, bills }));
 }
 
-/** 0건이 나온 의안명 검색어의 정식 법률명 후보. 약칭 꼴이 아니거나 후보가 없으면 빈 배열. */
+/** 별칭 표의 법률명 가운데 이 대수에 의안이 있는 것. 의안 수는 그 법률명으로 찾은 표본에서 센다. */
+async function aliasCandidates(api: ApiClient, lawNames: readonly string[], age: number): Promise<readonly LawNameSuggestion[]> {
+  const found = await Promise.all(lawNames.map(async (lawName): Promise<LawNameSuggestion> => {
+    const result = await api.fetchOpenAssembly(API_CODES.ALL_BILLS, {
+      ERACO: `제${String(age)}대`, BILL_NM: lawName, pIndex: 1, pSize: SAMPLE_SIZE,
+    });
+    return { bill_name: lawName, bills: result.rows.filter((row) => lawNameOf(String(row.BILL_NM ?? "")) === lawName).length };
+  }));
+  return found.filter((suggestion) => suggestion.bills > 0);
+}
+
+/** 0건이 나온 의안명 검색어의 정식 법률명 후보. 별칭 표에도 없고 약칭 꼴도 아니거나 후보가 없으면 빈 배열. */
 export async function suggestLawNames(
   api: ApiClient,
   name: string,
   age: number = CURRENT_AGE,
 ): Promise<readonly LawNameSuggestion[]> {
+  const aliased = lawNamesOfAlias(name);
+  if (aliased.length > 0) {
+    const known = await aliasCandidates(api, aliased, age);
+    if (known.length > 0) return known;
+  }
   const parts = splitAbbreviation(name);
   if (!parts) return [];
   const found = await candidates(api, parts.core, parts.core, parts.kind, age);

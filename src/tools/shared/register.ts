@@ -41,6 +41,11 @@ export interface ToolMeta {
    * 쪽 목록이 여럿이거나 items가 아닌 도구가 준다. 빠뜨리면 그 목록은 줄어도 이어받을 위치가 안내되지 않는다.
    */
   readonly pagedLists?: (payload: Record<string, unknown>) => readonly string[];
+  /**
+   * 쪽 목록의 이어받을 위치를 도구가 직접 싣는다 (목록마다 위치가 다른 도구: finish가 next_args를 다시 쓴다).
+   * 봉투는 목록을 길이에 맞게 줄이기만 하고 page/page_size 안내는 만들지 않는다.
+   */
+  readonly ownResume?: boolean;
 }
 
 interface TextResult {
@@ -118,6 +123,7 @@ export function finalize(
       hints: hintsFor(meta.name, args, payload, config.profile),
       ...(meta.finish ? { finish: meta.finish } : {}),
       ...(meta.pagedLists ? { pagedLists: meta.pagedLists } : {}),
+      ...(meta.ownResume ? { ownResume: true } : {}),
       // page 인자가 없는 도구(discover_apis 등)는 이어받을 쪽이 없다
       ...(meta.paged
         ? {

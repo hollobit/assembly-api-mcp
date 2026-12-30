@@ -1,0 +1,55 @@
+# 실제 열린국회정보 자료로 계약을 확인한다 (npm run check:live와 같은 점검).
+#
+# 단위 시험은 우리가 아는 원자료의 버릇만 흉내 낸다. 원자료가 바뀌거나 몰랐던 버릇이 있으면 실제 자료로만 드러나므로
+# 날마다 한 번, 그리고 필요할 때 손으로 돌린다. 상위 API의 일시 장애로 병합이 막히지 않도록 PR 검사에는 넣지 않는다.
+#
+# 필요한 것: 저장소 Secret ASSEMBLY_API_KEY (열린국회정보 인증키). 없으면 점검을 건너뛰고 알림만 남긴다.
+
+name: Live contract check
+
+on:
+  schedule:
+    # 매일 05:17 KST (상위 API가 한가한 시간)
+    - cron: "17 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: live-check
+  cancel-in-progress: false
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ASSEMBLY_API_KEY: ${{ secrets.ASSEMBLY_API_KEY }}
+    steps:
+      - name: Check for API key
+        id: key
+        run: |
+          if [ -n "$ASSEMBLY_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::ASSEMBLY_API_KEY Secret이 없어 실제 자료 점검을 건너뜁니다."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.present == 'true'
+
+      - name: Setup Node.js
+        if: steps.key.outputs.present == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.key.outputs.present == 'true'
+        run: npm ci
+
+      - name: Check contracts against live data
+        if: steps.key.outputs.present == 'true'
+        run: npm run check:live:ci

@@ -192,7 +192,7 @@ function assertPendingAge(status: BillStatus | undefined, age: number | undefine
 }
 
 /**
- * 의안명 검색이 0건이면 약칭일 수 있다. 정식 법률명 후보를 찾아 본다.
+ * 의안명 검색이 0건이면 약칭이나 별칭일 수 있다. 정식 법률명 후보를 찾아 본다.
  * 후보 찾기는 덤이므로 실패해도 원래의 0건 응답을 그대로 낸다.
  */
 async function suggestionsFor(api: ApiClient, params: SearchParams, total: number): Promise<readonly LawNameSuggestion[]> {
@@ -221,7 +221,7 @@ export async function handleSearch(api: ApiClient, params: SearchParams, maxPage
         ...(suggestions.length > 0
           ? {
               suggestions,
-              hint: `붙여 쓴 약칭으로 보입니다. 의안명에는 정식 법률명이 쓰입니다. 후보(suggestions)로 다시 검색하세요: assembly_bill(bill_name="${suggestions[0].bill_name}"). 후보는 같은 대수의 통합 검색에서 찾은 제안이며 검색 결과가 아닙니다.`,
+              hint: `약칭이나 별칭으로 보입니다. 의안명에는 정식 법률명이 쓰입니다. 후보(suggestions)로 다시 검색하세요: assembly_bill(bill_name="${suggestions[0].bill_name}"). 후보는 같은 대수의 통합 검색에서 찾은 제안이며 검색 결과가 아닙니다.`,
             }
           : {}),
       }),

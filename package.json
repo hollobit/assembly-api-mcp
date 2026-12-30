@@ -1,6 +1,6 @@
 {
   "name": "assembly-api-mcp",
-  "version": "1.1.15",
+  "version": "1.1.16",
   "mcpName": "io.github.hollobit/assembly-api-mcp",
   "description": "대한민국 국회 Open API MCP 서버 — 국회의원, 의안, 일정, 회의록 등 국회 데이터 접근",
   "type": "module",
@@ -24,6 +24,7 @@
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "check:live": "node --import tsx --env-file=.env scripts/check-live-contract.ts",
+    "check:live:ci": "node --import tsx scripts/check-live-contract.ts",
     "prepublishOnly": "npm run build && npm test"
   },
   "repository": {
