@@ -6,38 +6,57 @@
  * 그래서 둘을 이름으로 나누고, next_args에는 늘 지금 실행할 한 단계만 싣는다:
  *   - next_page_args: 같은 조건의 다음 쪽 (문장형 next의 쪽 안내와 같은 위치)
  *   - next_period_args: 이 기간을 다 받은 뒤의 다음 기간
- *   - next_args: 다음 쪽이 남았으면 그것, 아니면 다음 기간
+ *   - next_args: 다음 쪽이 남았으면 그것, 아니면 다음 기간, 아니면 도구가 준 다음 단계
  * next_args만 반복해 따라가면 전체를 빠짐없이 한 번씩 받는다.
+ *
+ * 다음 단계는 "이번에 쓴 인자 전부 + 바뀌는 값"이다. 도구는 바뀌는 값만 정하고 나머지는 여기서 채운다
+ * (도구마다 옮겨 적을 인자를 손으로 고르면, 새 옵션이 생길 때마다 다음 단계에서 빠진다).
+ * 쓰이지 않은 인자(ignored_filters)는 옮기지 않는다.
  *
  * 쪽 위치는 문장형 안내 한 줄에서 읽는다. 응답이 길어 줄인 쪽은 그 줄이 이미 줄어든 크기에 맞는
  * 위치로 바뀌어 있으므로, 문장과 구조화된 값이 서로 다른 곳을 가리킬 수 없다.
  */
 
-import { NEXT_PAGE_PREFIX, REFETCH_PREFIX, type Payload } from "./envelope.js";
+import { NEXT_PAGE_PREFIX, type Payload } from "./envelope.js";
 
 type Args = Readonly<Record<string, unknown>>;
 
 const PAGE = /(?<![a-z_])page=(\d+)/;
 const PAGE_SIZE = /page_size=(\d+)/;
 
-function pageStep(payload: Payload, args: Args): Args | undefined {
-  const lines = Array.isArray(payload.next) ? (payload.next as readonly unknown[]) : [];
-  const line = lines.find((l): l is string => typeof l === "string" && (l.startsWith(NEXT_PAGE_PREFIX) || l.startsWith(REFETCH_PREFIX)));
-  const page = line ? PAGE.exec(line)?.[1] : undefined;
-  if (!line || page === undefined) return undefined;
-  const size = PAGE_SIZE.exec(line)?.[1];
-  return { ...args, page: Number(page), ...(size !== undefined ? { page_size: Number(size) } : {}) };
-}
-
 function isArgs(value: unknown): value is Args {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-/** 봉투까지 만든 응답에 next_page_args와 next_args를 맞춰 싣는다. */
+/** 이번 호출이 실제로 쓴 인자 (값이 없거나 쓰이지 않은 것은 뺀다) */
+function usedArgs(payload: Payload, args: Args): Args {
+  const ignored = new Set(Array.isArray(payload.ignored_filters) ? payload.ignored_filters.map(String) : []);
+  return Object.fromEntries(Object.entries(args).filter(([key, value]) => value !== undefined && !ignored.has(key)));
+}
+
+function pageStep(payload: Payload, used: Args): Args | undefined {
+  const lines = Array.isArray(payload.next) ? (payload.next as readonly unknown[]) : [];
+  const line = lines.find((l): l is string => typeof l === "string" && l.startsWith(NEXT_PAGE_PREFIX));
+  const page = line ? PAGE.exec(line)?.[1] : undefined;
+  if (!line || page === undefined) return undefined;
+  const size = PAGE_SIZE.exec(line)?.[1];
+  return { ...used, page: Number(page), ...(size !== undefined ? { page_size: Number(size) } : {}) };
+}
+
+/** 봉투까지 만든 응답에 다음 단계들을 맞춰 싣는다. */
 export function withNextStep(payload: Payload, args: Args): Payload {
-  const nextPage = pageStep(payload, args);
-  const nextPeriod = isArgs(payload.next_period_args) ? payload.next_period_args : undefined;
-  const step = nextPage ?? nextPeriod;
+  const used = usedArgs(payload, args);
+  const { page: _page, ...firstPage } = used;
+  const nextPage = pageStep(payload, used);
+  // 다음 기간은 1쪽부터다
+  const nextPeriod = isArgs(payload.next_period_args) ? { ...firstPage, ...payload.next_period_args } : undefined;
+  const own = isArgs(payload.next_args) ? { ...used, ...payload.next_args } : undefined;
+  const step = nextPage ?? nextPeriod ?? own;
   if (!step) return payload;
-  return { ...payload, ...(nextPage ? { next_page_args: nextPage } : {}), next_args: step };
+  return {
+    ...payload,
+    ...(nextPage ? { next_page_args: nextPage } : {}),
+    ...(nextPeriod ? { next_period_args: nextPeriod } : {}),
+    next_args: step,
+  };
 }

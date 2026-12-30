@@ -15,16 +15,32 @@ afterEach(() => {
 
 describe("resumeAfterCut", () => {
   it("1쪽을 줄였으면 남은 건수를 쪽 크기로 삼아 2쪽부터 잇는다", () => {
-    expect(resumeAfterCut(1, 50, 25)).toEqual({ pageSize: 25, page: 2, refetch: false });
-    expect(resumeAfterCut(1, 50, 21)).toEqual({ pageSize: 21, page: 2, refetch: false });
+    expect(resumeAfterCut(1, 50, 25)).toEqual({ keep: 25, pageSize: 25, page: 2 });
+    expect(resumeAfterCut(1, 50, 21)).toEqual({ keep: 21, pageSize: 21, page: 2 });
   });
   it("2쪽 이후도 시작 위치가 나누어떨어지면 그대로 잇는다", () => {
     // 51~75번을 받았으니 76번부터: 25건씩 4쪽
-    expect(resumeAfterCut(2, 50, 25)).toEqual({ pageSize: 25, page: 4, refetch: false });
+    expect(resumeAfterCut(2, 50, 25)).toEqual({ keep: 25, pageSize: 25, page: 4 });
   });
-  it("나누어떨어지지 않으면 같은 범위를 더 작은 크기로 처음부터 다시 받게 한다", () => {
-    // 3쪽(41번~)에서 7건만 남음: 40을 나누는 가장 큰 수 5 → 5건씩 9쪽이 41번부터다
-    expect(resumeAfterCut(3, 20, 7)).toEqual({ pageSize: 5, page: 9, refetch: true });
+  it("나누어떨어지지 않으면 같은 범위를 다시 받게 하지 않고, 다음 위치가 나누어떨어지도록 남길 건수를 맞춘다", () => {
+    // 3쪽(41번~)에서 7건이 들어간다: 41~45번 5건만 남기면 46번부터가 5건씩 10쪽이다
+    expect(resumeAfterCut(3, 20, 7)).toEqual({ keep: 5, pageSize: 5, page: 10 });
+    // 1.1.13 검토: 69건씩 7쪽(415번~)에서 34건이 들어간다. 448번까지 남기고 449번부터 32건씩 15쪽
+    expect(resumeAfterCut(7, 69, 34)).toEqual({ keep: 34, pageSize: 32, page: 15 });
+    // 97건씩 2쪽(98번~)에서 24건이 들어간다. 121번까지였지만 120번까지만 남기고 121번부터 20건씩 7쪽
+    expect(resumeAfterCut(2, 97, 24)).toEqual({ keep: 23, pageSize: 20, page: 7 });
+  });
+  it("어떤 위치·크기에서도 다음 쪽은 남긴 행의 바로 다음에서 시작하고, 들어가는 건수의 절반보다 많이 남긴다", () => {
+    for (let pageSize = 1; pageSize <= 100; pageSize += 1) {
+      for (let page = 1; page <= 12; page += 1) {
+        for (let fit = 1; fit <= pageSize; fit += 1) {
+          const r = resumeAfterCut(page, pageSize, fit);
+          const label = `page=${String(page)}, size=${String(pageSize)}, fit=${String(fit)}`;
+          expect((r.page - 1) * r.pageSize, label).toBe((page - 1) * pageSize + r.keep);
+          expect(r.keep <= fit && r.keep * 2 > fit && r.pageSize <= r.keep, label).toBe(true);
+        }
+      }
+    }
   });
 });
 
@@ -56,8 +72,9 @@ function followNext(list: ReturnType<typeof fakeList>, firstPageSize: number): {
     const result = list(page, pageSize);
     statuses.push(result.status);
     const line = (result.next as string[] | undefined)?.find((l) => l.startsWith("다음 페이지") || l.startsWith("같은 범위"));
-    // "같은 범위 다시 받기"는 이 응답을 버리고 다시 받으라는 뜻이다
-    if (!line?.startsWith("같은 범위")) seen.push(...(result.items as { no: number }[]).map((r) => r.no));
+    // 받은 응답은 버리지 않는다. 그대로 이어 붙인다
+    expect(line?.startsWith("같은 범위") ?? false, "받은 응답을 버리라는 안내가 남았다").toBe(false);
+    seen.push(...(result.items as { no: number }[]).map((r) => r.no));
     if (!line) break;
     const size = /page_size=(\d+)/.exec(line);
     page = Number(/page=(\d+)/.exec(line)?.[1]);
@@ -72,6 +89,27 @@ describe("next 안내만 따라가는 수집", () => {
     (total, firstPageSize) => {
       const { seen } = followNext(fakeList(total, 100), firstPageSize);
       expect(seen).toEqual(Array.from({ length: total }, (_, i) => i + 1));
+    },
+  );
+
+  it.each([[607, 69], [281, 97], [500, 100], [333, 77], [97, 31]])(
+    "전체 %i건을 %i건씩: 행 크기가 들쭉날쭉해 중간 쪽이 줄어도 이어 붙이기만으로 한 번씩 받는다",
+    (total, firstPageSize) => {
+      // 일곱 번째마다 긴 행이 섞여, 쪽마다 들어가는 건수가 다르다
+      const list = (page: number, pageSize: number) => {
+        const start = (page - 1) * pageSize;
+        const items = Array.from({ length: Math.max(0, Math.min(pageSize, total - start)) }, (_, i) => ({
+          no: start + i + 1, pad: "x".repeat((start + i) % 7 === 0 ? 400 : 20),
+        }));
+        const payload = { total, items };
+        return wrapSuccess(payload, {
+          keyless: false, maxChars: 3000, paging: { page, pageSize },
+          hints: hintsFor("query_assembly", { api_code: "T", page, page_size: pageSize }, payload, "lite"),
+        });
+      };
+      const { seen, statuses } = followNext(list, firstPageSize);
+      expect(seen).toEqual(Array.from({ length: total }, (_, i) => i + 1));
+      expect(statuses).toContain("TRUNCATED");
     },
   );
 

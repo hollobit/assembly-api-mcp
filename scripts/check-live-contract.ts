@@ -8,7 +8,8 @@
  * 릴리스 전에 같은 계약을 실제 자료에 한 번 돌린다. 기대 건수는 적지 않는다(자료는 늘 바뀐다).
  * 확인하는 것은 성질뿐이다: 중복 없음, 기간 준수, 쪽 크기 무관, 이어 받기에 겹침 없음, 좁힌 결과 ⊆ 넓힌 결과,
  * 같은 기간의 여러 표기가 같은 집합, 부가 자료가 실린 회의와 이어짐, 일치안건수 ≤ 전체안건수,
- * 앞선 요청과 무관한 기간 안내, next_args만 따라가도 전체, 종류와 무관한 include_explanations.
+ * 앞선 요청과 무관한 기간 안내, next_args만 따라가도 전체, 종류와 무관한 include_explanations,
+ * 길어서 줄어든 쪽도 이어 붙이기만으로 전체, 부가 자료는 남은 회의의 것, 다음 단계에 옵션 보존.
  */
 import { loadConfig } from "../src/config.js";
 import { createToolRunner } from "../src/services/tool-runner.js";
@@ -193,6 +194,43 @@ async function checkSingleStep(type: string, keyword: string, pageSize: number):
   process.stdout.write(`  한 단계씩 ${type} "${keyword}" (쪽 ${String(pageSize)}): ${String(ids.length)}건\n`);
 }
 
+/** 계약 13·14: 응답이 길어 줄어도 next_args만 따라 이어 붙이면 한 번씩 받고, 설명서는 남은 회의의 것이다 */
+async function checkCutPages(args: Record<string, unknown>, pageSize: number): Promise<void> {
+  const label = `${JSON.stringify(args)} 쪽 ${String(pageSize)}`;
+  const ids: string[] = [];
+  const urls: string[] = [];
+  let cut = 0;
+  let total = -1;
+  let next: Record<string, unknown> | undefined = { ...args, page_size: pageSize, include_explanations: true };
+  for (let step = 0; next && step < MAX_PAGES; step += 1) {
+    const payload: Payload = await call(next);
+    if (total < 0) total = Number(payload.total);
+    if (payload.truncated !== undefined) cut += 1;
+    const shown = new Set(itemsOf(payload).map((m) => String(m["회의록ID"])));
+    const rows = Array.isArray(payload.explanations) ? (payload.explanations as Item[]) : [];
+    check(rows.every((r) => shown.has(String(r.CONF_ID))), `${label}: 이 응답에 남지 않은 회의의 설명서가 붙었다`);
+    ids.push(...itemsOf(payload).map(idOf));
+    urls.push(...rows.map((r) => `${String(r.CONF_ID)}|${String(r.DOWN_URL)}`));
+    next = payload.next_args as Record<string, unknown> | undefined;
+  }
+  check(new Set(ids).size === ids.length, `${label}: 이어 붙이니 같은 회의가 ${String(ids.length - new Set(ids).size)}건 겹쳤다`);
+  check(ids.length === total, `${label}: 이어 붙인 ${String(ids.length)}건 ≠ total ${String(total)}`);
+  check(new Set(urls).size === urls.length, `${label}: 같은 설명서가 두 번 실렸다`);
+  process.stdout.write(`  줄어든 쪽 ${label}: 회의 ${String(ids.length)}건, 설명서 ${String(urls.length)}건, 줄어든 응답 ${String(cut)}개\n`);
+}
+
+/** 계약 15: 다음 기간과 상세 다음 쪽이 이번에 쓴 옵션을 옮긴다 */
+async function checkCarriedOptions(): Promise<void> {
+  const search = { meeting_type: "위원회", date_from: "2020-12-31", date_to: "2024-05-09", committee: "문화체육관광위원회", keyword: "게임산업진흥", include_explanations: true, page_size: 50 };
+  const first = await call(search);
+  const period = first.next_period_args as Record<string, unknown> | undefined;
+  check(period?.include_explanations === true, `다음 기간 인자에 include_explanations가 없다: ${JSON.stringify(period)}`);
+  if (period) check(Array.isArray((await call(period)).explanations), "다음 기간 응답에 explanations가 없다");
+  const detail = await call({ conf_id: "053838", age: 21, page_size: 20, include_explanations: true });
+  const nextDetail = detail.next_args as Record<string, unknown> | undefined;
+  check(nextDetail === undefined || (nextDetail.age === 21 && nextDetail.include_explanations === true), `상세 다음 쪽 인자에 옵션이 빠졌다: ${JSON.stringify(nextDetail)}`);
+}
+
 /** 계약 12: 회의 상세도 목록과 같은 필드로 그 회의의 설명을 준다 */
 async function checkDetailExplanations(confId: string): Promise<void> {
   const payload = await call({ conf_id: confId, include_explanations: true });
@@ -217,6 +255,10 @@ await checkRelated("국정조사", {});
 for (const type of ["위원회", "소위원회", "본회의"]) await checkRelated(type, { date_from: "2024-05-09" });
 await checkRelated("위원회", { date_from: "2024-05-09", committee: "문화체육관광위원회" });
 for (const confId of ["053838", "053772"]) await checkDetailExplanations(confId);
+await checkCutPages({ meeting_type: "위원회", date_from: "2024" }, 69);
+await checkCutPages({ meeting_type: "위원회", date_from: "2025-11" }, 99);
+await checkCutPages({ meeting_type: "소위원회", date_from: "2025" }, 100);
+await checkCarriedOptions();
 await checkEndDates("소위원회", "해양수산법안심사소위원회");
 await checkEndDates("위원회", "조세소위원회");
 await checkSingleStep("소위원회", "해양수산법안심사소위원회", 10);

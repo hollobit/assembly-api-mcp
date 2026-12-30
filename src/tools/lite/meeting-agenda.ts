@@ -4,6 +4,7 @@
 
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES } from "../../api/codes.js";
+import { mcpLogger } from "../../api/mcp-logger.js";
 import { type FetchAllResult } from "../shared/fetch-all.js";
 import { collectByPrefix, type Collected } from "./meeting-collect.js";
 import { contains, finishMeetingList, reason, type Meeting, type Row } from "./meeting-list.js";
@@ -132,6 +133,9 @@ interface RawCollection {
   readonly partialCounts?: boolean;
   /** 행 예산 때문에 받지 않은 첫날. 다 받았으면 없다 */
   readonly resumeFrom?: string;
+  /** 이 결과를 만드느라 상위 API에 보낸 요청 수와 받은 안건 행 수 (진단용) */
+  readonly requests: number;
+  readonly rows: number;
 }
 
 export interface AgendaCollection extends RawCollection {
@@ -191,7 +195,7 @@ function toMeetings(collected: readonly Collected<AgendaQuery>[], scope: Collect
 
 /** 기간 안의 회의를 모두 모은다. 쪽 나누기와 안내는 호출한 쪽이 한다. */
 async function collectFresh(api: ApiClient, scope: CollectionScope): Promise<RawCollection> {
-  const { collected, resumeFrom } = await collectByPrefix<AgendaQuery>({
+  const { collected, resumeFrom, requests } = await collectByPrefix<AgendaQuery>({
     api,
     apiCode: scope.plenary ? API_CODES.MEETING_PLENARY : API_CODES.MEETING_COMMITTEE,
     prefixes: scope.confDates,
@@ -210,6 +214,8 @@ async function collectFresh(api: ApiClient, scope: CollectionScope): Promise<Raw
   const meetings = finishMeetingList(toMeetings(collected, scope), receivedRange, 1, Number.MAX_SAFE_INTEGER).all;
   return {
     ...(resumeFrom ? { resumeFrom } : {}),
+    requests,
+    rows: received.reduce((sum, r) => sum + r.rows.length, 0),
     ages: [...new Set(collected.map((c) => c.query.age))],
     meetings,
     ...(received.some((r) => !r.complete) ? { agendaRows: rowCoverage(received) } : {}),
@@ -251,10 +257,33 @@ export async function collectAgendaMeetings(
   };
   const key = `meetings:${JSON.stringify(scope)}`;
   const cache = api.keyless ? undefined : (api.cache as ApiClient["cache"] | undefined);
-  const stored = cache?.get<RawCollection>(key);
-  const raw = stored ?? await collectFresh(api, scope);
-  if (!stored && !raw.agendaRows && !raw.failed) cache?.set(key, raw, COLLECTION_TTL_SECONDS);
+  const raw = cache?.get<RawCollection>(key) ?? await collectOnce(api, scope, key, cache);
   return { ...raw, period: clipped(period, raw.resumeFrom) };
+}
+
+/** 지금 수집 중인 조건. 같은 조건의 요청이 겹치면 한 번만 수집하고 결과를 함께 쓴다 (API 클라이언트별) */
+const inFlight = new WeakMap<object, Map<string, Promise<RawCollection>>>();
+
+/**
+ * 한 해의 수집은 수 초가 걸린다. 그 사이에 같은 조건의 요청(다음 쪽, 다른 세션)이 오면
+ * 각자 다시 수집하지 않고 진행 중인 수집을 기다린다.
+ */
+function collectOnce(api: ApiClient, scope: CollectionScope, key: string, cache: ApiClient["cache"] | undefined): Promise<RawCollection> {
+  const pending = inFlight.get(api) ?? new Map<string, Promise<RawCollection>>();
+  inFlight.set(api, pending);
+  const running = pending.get(key);
+  if (running) return running;
+  const started = Date.now();
+  const fresh = collectFresh(api, scope)
+    .then((raw) => {
+      if (!raw.agendaRows && !raw.failed) cache?.set(key, raw, COLLECTION_TTL_SECONDS);
+      // 느린 첫 조회의 원인을 가릴 수 있게 남긴다 (상위 API를 얼마나 불렀고 얼마나 걸렸는지)
+      mcpLogger.log("debug", "meeting-collect", `${scope.range.from}~${scope.range.to} 회의 ${String(raw.meetings.length)}건, 상위 요청 ${String(raw.requests)}회, 안건 ${String(raw.rows)}행, ${String(Date.now() - started)}ms`);
+      return raw;
+    })
+    .finally(() => pending.delete(key));
+  pending.set(key, fresh);
+  return fresh;
 }
 
 /** 요청한 기간을 한 번에 다 보지 못했을 때: 어디까지 봤는지와 이어 받을 인자 */
