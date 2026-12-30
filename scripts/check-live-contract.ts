@@ -288,6 +288,38 @@ async function checkCursorSafety(): Promise<void> {
   }
 }
 
+/** 계약 21: 이어 받는 값은 같은 목록에서만 통하고, 의안 상세의 안내는 고른 항목과 따로 처리 결과를 본다 */
+async function checkResumeGuards(): Promise<void> {
+  // 예산정책처만 받던 cursor를 전체 검색에 넘기면 거절한다
+  const narrow = (await fullRunner.run("research_data", { keyword: "경제", source: "budget", page_size: 25 })).payload as Payload;
+  const cursor = (narrow.next_args as Record<string, unknown> | undefined)?.cursor;
+  const widened = await fullRunner.run("research_data", { keyword: "경제", page_size: 25, cursor });
+  check(widened.isError === true && (widened.payload as Payload).status === "INVALID_PARAMETER", `기관 범위를 넓힌 cursor(${String(cursor)})를 거절하지 않았다`);
+
+  // 회의 목록: 다음 쪽 인자에 snapshot이 실리고, 끝까지 같은 수집 시각의 목록이다
+  const collected = new Set<string>();
+  const ids: string[] = [];
+  let next: Record<string, unknown> | undefined = { type: "meeting", meeting_type: "위원회", date_from: "2025-11", page_size: 50 };
+  for (let steps = 0; next && steps < MAX_PAGES; steps += 1) {
+    const payload = (await runner.run("assembly_session", next)).payload as Payload;
+    collected.add(String((payload.collection as Record<string, unknown> | undefined)?.collected_at));
+    ids.push(...itemsOf(payload).map((item) => String(item["회의록ID"])));
+    next = payload.next_args as Record<string, unknown> | undefined;
+    if (next) check(typeof next.snapshot === "string", "회의 목록: 다음 쪽 인자에 snapshot이 없다");
+  }
+  check(collected.size === 1, `회의 목록: 쪽을 넘기는 동안 수집 시각이 ${String(collected.size)}가지였다`);
+  check(new Set(ids).size === ids.length && ids.length > 50, `회의 목록 2025-11 위원회: ${String(ids.length)}건 중 고유 ${String(new Set(ids).size)}건`);
+  const gone = await runner.run("assembly_session", { type: "meeting", meeting_type: "위원회", date_from: "2025-11", page_size: 50, page: 2, snapshot: "2020-01-01T00:00:00.000Z" });
+  check(gone.isError === true && (gone.payload as Payload).status === "INVALID_PARAMETER", "회의 목록: 없는 snapshot을 거절하지 않았다");
+
+  // 대안반영폐기된 원안은 어떤 항목만 골라도 원안의 표결 조회를 권하지 않는다
+  for (const field of ["vote", "summary", "minutes"]) {
+    const payload = (await fullRunner.run("bill_detail", { bill_id: "2203072", fields: [field] })).payload as Payload;
+    const lines = (Array.isArray(payload.next) ? payload.next : []).join("\n");
+    check(!lines.includes('assembly_session(type="vote"') && lines.includes('"age":22'), `bill_detail 2203072 fields=[${field}]: 원안의 표결을 안내했거나 대수가 없다`);
+  }
+}
+
 const AGES_TO_SEARCH = [22, 21, 20] as const;
 
 /** 별칭 표의 정식 법률명은 의안명에 그 표기 그대로 나온다 (가운뎃점 같은 글자 하나만 달라도 후보가 0건이 된다) */
@@ -357,6 +389,7 @@ await checkCutPages({ meeting_type: "소위원회", date_from: "2025" }, 100);
 await checkCarriedOptions();
 for (const keyword of ["경제", "인공지능"]) await checkResearch(keyword);
 await checkCursorSafety();
+await checkResumeGuards();
 await checkAliases();
 await checkEndDates("소위원회", "해양수산법안심사소위원회");
 await checkEndDates("위원회", "조세소위원회");

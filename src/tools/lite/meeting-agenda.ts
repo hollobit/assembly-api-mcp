@@ -4,6 +4,7 @@
 
 import { type ApiClient } from "../../api/client.js";
 import { API_CODES } from "../../api/codes.js";
+import { invalidParameter } from "../../api/errors.js";
 import { mcpLogger } from "../../api/mcp-logger.js";
 import { type FetchAllResult } from "../shared/fetch-all.js";
 import { collectByPrefix, type Collected } from "./meeting-collect.js";
@@ -49,6 +50,8 @@ export interface AgendaParams {
   readonly age?: number;
   readonly page?: number;
   readonly page_size?: number;
+  /** 이어 받는 목록의 수집 시각 (응답의 next_args가 준 값) */
+  readonly snapshot?: string;
 }
 
 const rowKey = (r: Row): string => String(r.CONF_ID ?? r.CONFER_NUM ?? r.TITLE);
@@ -169,7 +172,30 @@ export interface AgendaCollection extends RawCollection {
   /** 실제로 조회한 기간 (한 번에 받을 수 있는 만큼으로 줄었을 수 있다). 늘 현재 요청에서 다시 만든다 */
   readonly period: MeetingPeriod;
   readonly cacheUse: CacheUse;
+  /** 이 목록을 다음 쪽에서도 그대로 쓸 수 있으면 그 표시(수집 시각). 보관하지 못한 목록에는 없다 */
+  readonly snapshot?: string;
 }
+
+/** 쪽을 넘기는 동안 같은 목록을 쓰도록 붙들어 두는 시간. 쓸 때마다 다시 늘어난다 */
+const PIN_SECONDS = 30 * 60;
+
+const staleSnapshots = new WeakSet<object>();
+
+/** 이어 받던 목록이 더는 없다: 처음부터 다시 받아야 한다 */
+function staleSnapshot(snapshot: string): Error {
+  const error = invalidParameter(
+    `이어 받던 회의 목록(snapshot ${snapshot})이 더는 없습니다. 그 사이 목록이 새로 수집됐거나 보관 시간이 지났습니다. `
+    + "snapshot과 page를 빼고 같은 조건으로 1쪽부터 다시 받으세요. 순서가 달라졌을 수 있으니 이미 받은 쪽과 합치지 마세요.",
+  );
+  staleSnapshots.add(error);
+  return error;
+}
+
+export function isStaleSnapshot(error: unknown): boolean {
+  return typeof error === "object" && error !== null && staleSnapshots.has(error);
+}
+
+const snapshotOf = (raw: RawCollection): string => new Date(raw.collectedAt).toISOString();
 
 interface AgendaQuery {
   readonly confDate: string;
@@ -292,13 +318,29 @@ export async function collectAgendaMeetings(
     if (raw.agendaRows || raw.failed) throw new Error("일부만 받은 수집 결과는 보관하지 않는다");
     return raw;
   });
+  const pinKey = (snapshot: string): string => `${key}@${snapshot}`;
+  // 쪽으로 나눠 받는 동안에는 한 시점의 목록만 쓴다. 중간에 목록이 새로 수집되면 쪽 번호가 다른 회의를 가리켜
+  // 앞쪽 회의가 다시 나오고 새 회의가 빠진다(총수가 같아도). 그 목록이 없으면 이어 주지 않고 처음부터 받게 한다.
+  const pinned = (raw: RawCollection, cacheUse: CacheUse): AgendaCollection => {
+    const snapshot = snapshotOf(raw);
+    const complete = !raw.agendaRows && !raw.failed;
+    if (complete) cache?.set(pinKey(snapshot), raw, PIN_SECONDS);
+    const held = complete && cache?.get<RawCollection>(pinKey(snapshot)) !== undefined;
+    return { ...raw, period: clipped(period, raw.resumeFrom), cacheUse, ...(held ? { snapshot } : {}) };
+  };
+  const wanted = api.keyless ? undefined : params.snapshot?.trim();
+  if (wanted) {
+    const current = cache?.get<RawCollection>(key);
+    const same = cache?.get<RawCollection>(pinKey(wanted)) ?? (current && snapshotOf(current) === wanted ? current : undefined);
+    if (!same) throw staleSnapshot(wanted);
+    return pinned(same, "hit");
+  }
   const kept = cache?.getOrRevalidate<RawCollection>(key, refresh, ttl);
   const age = kept ? (Date.now() - kept.collectedAt) / 1000 : 0;
   const maxStale = ttl === COLLECTION_TTL_SECONDS ? MAX_STALE_SECONDS : MAX_STALE_CLOSED_SECONDS;
   const usable = kept && age <= maxStale ? kept : undefined;
   const raw = usable ?? await collectOnce(api, scope, key, cache);
-  const cacheUse: CacheUse = !usable ? "miss" : age > ttl ? "stale" : "hit";
-  return { ...raw, period: clipped(period, raw.resumeFrom), cacheUse };
+  return pinned(raw, !usable ? "miss" : age > ttl ? "stale" : "hit");
 }
 
 /**
@@ -364,7 +406,7 @@ function periodContinuation(period: MeetingPeriod, params: AgendaParams): Record
 
 /** 회의 묶음의 공통 안내와 범위 표시 (본회의·위원회 목록과 소위원회 병합이 함께 쓴다) */
 export function agendaMeta(collected: AgendaCollection, params: AgendaParams): Record<string, unknown> {
-  const { period, ages, agendaRows, failed, partialCounts, cacheUse, collectedAt, requests, rows } = collected;
+  const { period, ages, agendaRows, failed, partialCounts, cacheUse, collectedAt, requests, rows, snapshot } = collected;
   const { notice: clipped, period_days: periodDays, period_years: periodYears, ...continuation } = periodContinuation(period, params);
   const notices = [
     ...(clipped ? [String(clipped)] : []),
@@ -394,7 +436,8 @@ export function agendaMeta(collected: AgendaCollection, params: AgendaParams): R
     ...(notices.length > 0 ? { notice: notices.join(" ") } : {}),
     ...(failed ? { section_errors: failed } : {}),
     // 느린 첫 조회와 캐시 응답을 가르고, 자료가 언제 것인지 알 수 있게 한다
-    collection: { cache: cacheUse, collected_at: new Date(collectedAt).toISOString(), upstream_requests: requests, agenda_rows: rows },
+    // snapshot은 다음 쪽이 이 목록을 그대로 쓰게 하는 표시다 (봉투가 next_page_args에 옮겨 싣는다)
+    collection: { cache: cacheUse, collected_at: new Date(collectedAt).toISOString(), ...(snapshot ? { snapshot } : {}), upstream_requests: requests, agenda_rows: rows },
   };
 }
 

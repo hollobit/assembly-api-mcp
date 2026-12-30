@@ -43,11 +43,23 @@ function pageStep(payload: Payload, used: Args): Args | undefined {
   return { ...used, page: Number(page), ...(size !== undefined ? { page_size: Number(size) } : {}) };
 }
 
+/**
+ * 쪽을 넘기는 동안 같은 목록을 쓰게 하는 표시. 도구가 collection.snapshot으로 주면 다음 쪽에만 싣는다
+ * (다음 기간과 새 검색은 다른 목록이므로 싣지 않는다).
+ */
+function snapshotOf(payload: Payload): string | undefined {
+  const collection = payload.collection;
+  const snapshot = isArgs(collection) ? collection.snapshot : undefined;
+  return typeof snapshot === "string" ? snapshot : undefined;
+}
+
 /** 봉투까지 만든 응답에 다음 단계들을 맞춰 싣는다. */
 export function withNextStep(payload: Payload, args: Args): Payload {
   const used = usedArgs(payload, args);
-  const { page: _page, ...firstPage } = used;
-  const nextPage = pageStep(payload, used);
+  const { page: _page, snapshot: _snapshot, ...firstPage } = used;
+  const snapshot = snapshotOf(payload);
+  const paged = pageStep(payload, used);
+  const nextPage = paged && snapshot ? { ...paged, snapshot } : paged;
   // 다음 기간은 1쪽부터다
   const nextPeriod = isArgs(payload.next_period_args) ? { ...firstPage, ...payload.next_period_args } : undefined;
   // 도구가 undefined로 준 인자는 다음 단계에 쓰지 않는 값이다 (cursor로 넘어가면 page는 뺀다)

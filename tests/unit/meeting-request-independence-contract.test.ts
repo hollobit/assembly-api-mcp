@@ -83,8 +83,18 @@ async function ask(api: ApiClient, args: Args): Promise<Result> {
   const done = finalize({ name: "assembly_session", title: "", description: "", paged: true }, testConfig(), full,
     { content: [{ type: "text", text: JSON.stringify({ mode: "meeting", ...body }) }] });
   // collection은 이 응답을 어떻게 얻었는지(캐시 여부·수집 시각)라, 요청이 같아도 달라지는 유일한 필드다
+  // snapshot(다음 쪽이 같은 목록을 쓰게 하는 표시)도 수집 시각이라 같이 뺀다. 이 계약은 그것 없이도 성립해야 한다
   const { collection: _collection, ...result } = JSON.parse(done.content[0].text) as Result;
-  return result;
+  const plain = (step: unknown): unknown => {
+    if (!step || typeof step !== "object") return step;
+    const { snapshot: _snapshot, ...rest } = step as Record<string, unknown>;
+    return rest;
+  };
+  return {
+    ...result,
+    ...(result.next_page_args ? { next_page_args: plain(result.next_page_args) } : {}),
+    ...(result.next_args ? { next_args: plain(result.next_args) } : {}),
+  };
 }
 const idsOf = (r: Result): string[] => (r.items as Row[]).map((m) => String(m["회의록ID"]));
 

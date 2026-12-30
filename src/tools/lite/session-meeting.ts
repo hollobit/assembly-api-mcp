@@ -41,6 +41,7 @@ export interface MeetingParams {
   readonly page_size?: number;
   readonly conf_id?: string;
   readonly include_explanations?: boolean;
+  readonly snapshot?: string;
 }
 
 interface Limits {

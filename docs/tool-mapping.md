@@ -1,7 +1,7 @@
 # MCP 도구 매핑 가이드
 
 > 도구별 인자와 동작, 응답 형식, 설계 원칙을 정리합니다.
-> 기준: v1.1.17 (2026-12-30)
+> 기준: v1.1.18 (2026-12-30)
 > 도구가 부르는 API 코드 전체는 [mcp-api.md](mcp-api.md)에 있습니다.
 
 ---
@@ -43,9 +43,11 @@ assembly_session(date_from="2026-12-29")    → 일정
 
 `page`와 `page_size`는 1 이상의 정수만 받습니다. `query_assembly`의 `params`에 넣은 `pIndex`·`pSize`도 같은 규칙으로 `page`·`page_size`에 합쳐집니다.
 
-일부만 조회하거나 담은 항목이 있으면 `coverage`에 항목별 `{ total, returned }`를 싣고 `status`가 `TRUNCATED`가 됩니다. 쪽으로 나눠 주는 목록의 마지막 쪽(`from`이 있고 `remaining`이 0)은 일부로 치지 않습니다(v1.1.17).
+일부만 조회하거나 담은 항목이 있으면 `coverage`에 항목별 `{ total, returned }`를 싣고 `status`가 `TRUNCATED`가 됩니다. 쪽으로 나눠 주는 목록의 마지막 쪽(`from`이 있고 `remaining`이 0)은 일부로 치지 않습니다(v1.1.17). 추적 모드의 `coverage.histories`에는 처리 경과를 조회하지 않은 의안번호(`not_loaded`)가, `bill_detail`에는 `page_size`에서 끊은 `proposers`·`meetings.committee_meetings`·`meetings.law_committee_meetings`·`minutes`가 실립니다.
 
-회의 목록 응답의 `collection`은 그 응답의 수집 결과를 어떻게 얻었는지 알려 줍니다(v1.1.17): `cache`(`miss`=새로 받음, `hit`=보관 시간 안, `stale`=보관 시간이 지난 결과를 주고 뒤에서 새로 받는 중), `collected_at`(받은 시각), `upstream_requests`, `agenda_rows`. 보관 시간은 최근 기간 2분·끝난 지 90일 넘은 기간 6시간이고, 지난 결과는 각각 1시간·24시간까지만 씁니다. 추적 모드의 `coverage.histories`에는 처리 경과를 조회하지 않은 의안번호(`not_loaded`)가, `bill_detail`에는 `page_size`에서 끊은 `proposers`·`meetings.committee_meetings`·`meetings.law_committee_meetings`·`minutes`가 실립니다.
+회의 목록 응답의 `collection`은 그 응답의 수집 결과를 어떻게 얻었는지 알려 줍니다(v1.1.17): `cache`(`miss`=새로 받음, `hit`=보관 시간 안, `stale`=보관 시간이 지난 결과를 주고 뒤에서 새로 받는 중), `collected_at`(받은 시각), `upstream_requests`, `agenda_rows`. 보관 시간은 최근 기간 2분·끝난 지 90일 넘은 기간 6시간이고, 지난 결과는 각각 1시간·24시간까지만 씁니다.
+
+쪽을 넘기는 동안에는 한 시점의 목록만 씁니다(v1.1.18). 다음 쪽의 인자(`next_page_args`·`next_args`)에 `snapshot`(그 목록의 수집 시각)이 실리고, 그 값이 오면 뒤에서 목록이 새로 수집됐어도 받던 목록을 줍니다(쓰는 동안 30분씩 붙들어 둡니다). 그 목록이 더 없으면 `INVALID_PARAMETER`이니 `snapshot`과 `page`를 빼고 1쪽부터 다시 받으세요. `page`만 바꿔 직접 요청하면 이 보호가 없습니다. 다음 기간(`next_period_args`)은 다른 목록이라 `snapshot`이 없습니다. 소위원회는 안건에서 모은 쪽만 고정됩니다.
 
 여러 API를 함께 부르는 도구는 실패한 부분을 응답에 표시하고 나머지를 돌려줍니다. 실패를 빈 결과로 숨기지 않습니다. 일부 조회가 실패해 결과를 확정할 수 없으면 `status`가 `INCOMPLETE`입니다. 실패한 항목은 `section_errors`나 해당 항목의 `error`에 나옵니다.
 
@@ -271,6 +273,8 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 | `budget` | 예결산 심사·예비심사 |
 | `summary` | 제안이유 및 주요내용 (`{ text }`). 길어서 `fields`에 넣을 때만 조회. 조문 전문은 아님 |
 
+응답에는 어떤 항목을 골랐든 `disposition`이 실립니다(v1.1.18): `처리상태`, `대안반영폐기`(true/false). 대안에 반영되어 폐기된 원안은 본회의에서 표결하지 않으므로(표결은 대안에서 합니다) `vote`가 `null`이고, 안내(`next`)는 의원별 표결 대신 대안을 찾는 호출을 줍니다. `disposition.대안_검색`은 그 인자(이 의안의 대수·소관위원회, `bill_type="alternative"`)이고 `소관위_처리일`은 그 목록에서 대안을 고르는 기준입니다. 원안과 대안을 직접 잇는 자료는 없어 대안의 의안번호를 바로 주지는 못합니다. 대안의 표결 수치를 원안의 것으로 옮기지 마세요.
+
 ### 8. `committee_detail` — 위원회 심층
 
 | 인자 | 동작 |
@@ -304,7 +308,7 @@ Lite에서는 `assembly_org(committee_name="…", include_members=true)`로 위�
 
 기관별 목록(`library.items` 등)은 위치를 따로 가집니다(v1.1.16). 남은 자료가 있으면 `next_args`에 `cursor`(`library:6/6,budget:37/486` = 기관:받은 건수/전체)가 실리고, 묶음마다 그 목록이 시작한 위치 `offset`이 있습니다. 응답이 길면 목록을 줄이고 `status`가 `TRUNCATED`가 되며, `cursor`는 실제로 실린 행의 다음을 가리킵니다. 짧은 기관이 끝나면 남은 기관이 응답을 채우고, 다 받은 기관은 다시 조회하지 않습니다. `next_args`만 따라가면 모든 기관의 모든 행을 한 번씩 받습니다. `page`·`page_size`를 직접 넘기는 호출도 그대로 되며(`cursor`와 함께 주면 `cursor`를 씁니다), 조회에 실패한 기관은 같은 위치로 `cursor`에 남습니다. 원자료에 같은 기록이 두 번 실린 행은 그대로 싣고, 그 응답의 목록에서 제목·작성일·링크가 같은 건수를 묶음의 `duplicate_rows`로 알립니다(v1.1.17). 행 수와 자료 건수가 다를 수 있다는 표시이며, 다른 응답에 나뉜 중복은 세지 못합니다.
 
-`cursor`는 그것을 받은 검색의 그 시점 목록에서만 뜻이 있습니다(v1.1.17). 끝에 검색어의 지문(`;q=…`)이 붙고, 다른 검색어에 넘기거나 적힌 전체 건수가 지금과 다르면(받는 도중 자료가 늘거나 줄면) `INVALID_PARAMETER`로 거절합니다. 그때는 `cursor`를 빼고 처음부터 다시 받고, 이미 받은 행과 합치지 마세요. `next_args`는 이 응답에 행이 실렸을 때만 나옵니다. 실패한 기관만 남으면 `status`가 `INCOMPLETE`이고 `next_args` 대신 `retry_cursor`가 실립니다. `total`은 기관별 총수의 합이고 어느 쪽에서든 같습니다(자료가 끝난 기관도 총수는 그대로 싣습니다).
+`cursor`는 그것을 받은 검색의 그 시점 목록에서만 뜻이 있습니다(v1.1.17). 끝에 검색어의 지문(`;q=…`)이 붙고, 다른 검색어에 넘기거나 적힌 전체 건수가 지금과 다르면(받는 도중 자료가 늘거나 줄면) `INVALID_PARAMETER`로 거절합니다. 그때는 `cursor`를 빼고 처음부터 다시 받고, 이미 받은 행과 합치지 마세요. `cursor`는 그것을 받은 기관 범위에서만 씁니다(v1.1.18): `source="budget"`으로 받던 `cursor`를 전체 검색에 넘기면 거절합니다. `keyword`나 `source`를 바꾸면 새 검색이니 `cursor`와 `page`를 빼세요. 조회에 실패한 기관의 묶음에는 직전에 확인한 건수 `known_total`이 남고 `cursor`에도 `budget:25/26`처럼 실려, 복구된 뒤 건수가 달라졌으면 거절합니다. `next_args`는 이 응답에 행이 실렸을 때만 나옵니다. 실패한 기관만 남으면 `status`가 `INCOMPLETE`이고 `next_args` 대신 `retry_cursor`가 실립니다. `total`은 기관별 총수의 합이고 어느 쪽에서든 같습니다(자료가 끝난 기관도 총수는 그대로 싣습니다).
 
 ### 11. `get_nabo` — 국회예산정책처
 
