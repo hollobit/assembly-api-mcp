@@ -82,7 +82,9 @@ async function ask(api: ApiClient, args: Args): Promise<Result> {
   const body = await handleMeeting(api, full as Parameters<typeof handleMeeting>[1], LIMITS);
   const done = finalize({ name: "assembly_session", title: "", description: "", paged: true }, testConfig(), full,
     { content: [{ type: "text", text: JSON.stringify({ mode: "meeting", ...body }) }] });
-  return JSON.parse(done.content[0].text) as Result;
+  // collection은 이 응답을 어떻게 얻었는지(캐시 여부·수집 시각)라, 요청이 같아도 달라지는 유일한 필드다
+  const { collection: _collection, ...result } = JSON.parse(done.content[0].text) as Result;
+  return result;
 }
 const idsOf = (r: Result): string[] => (r.items as Row[]).map((m) => String(m["회의록ID"]));
 

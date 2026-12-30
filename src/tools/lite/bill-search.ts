@@ -191,17 +191,47 @@ function assertPendingAge(status: BillStatus | undefined, age: number | undefine
   );
 }
 
+/** 후보와, 그 후보로 다시 검색할 인자 */
+export interface SearchSuggestion extends LawNameSuggestion {
+  readonly args: Readonly<Record<string, unknown>>;
+}
+
+/**
+ * 후보로 다시 검색할 인자: 이번 검색의 조건을 그대로 두고 bill_name만 바꾼다(쪽은 처음으로).
+ * 법률명만 적어 안내하면 대수·발의 유형이 기본값으로 돌아가, 21대에서 찾던 검색이 22대 결과로 바뀌고
+ * bill_type="all"로 보던 위원장 대안이 빠진다.
+ */
+function retryArgs(params: SearchParams, billName: string): Readonly<Record<string, unknown>> {
+  const { page: _page, lang: _lang, ...conditions } = params;
+  return Object.fromEntries(Object.entries({ ...conditions, bill_name: billName }).filter(([, value]) => value !== undefined));
+}
+
 /**
  * 의안명 검색이 0건이면 약칭이나 별칭일 수 있다. 정식 법률명 후보를 찾아 본다.
  * 후보 찾기는 덤이므로 실패해도 원래의 0건 응답을 그대로 낸다.
  */
-async function suggestionsFor(api: ApiClient, params: SearchParams, total: number): Promise<readonly LawNameSuggestion[]> {
+async function suggestionsFor(api: ApiClient, params: SearchParams, total: number): Promise<readonly SearchSuggestion[]> {
   if (total > 0 || !params.bill_name || params.lang === "en" || (params.page ?? 1) > 1) return [];
   try {
-    return await suggestLawNames(api, params.bill_name, params.age);
+    const found = await suggestLawNames(api, params.bill_name, params.age);
+    return found.map((suggestion) => ({ ...suggestion, args: retryArgs(params, suggestion.bill_name) }));
   } catch {
     return [];
   }
+}
+
+function suggestionHint(suggestions: readonly SearchSuggestion[]): string {
+  const sampled = suggestions.some((suggestion) => suggestion.at_least);
+  const repealed = suggestions.filter((suggestion) => suggestion.repeal_bills !== undefined).map((suggestion) => suggestion.bill_name);
+  return [
+    "약칭이나 별칭으로 보입니다. 의안명에는 정식 법률명이 쓰입니다.",
+    `후보(suggestions)의 args로 다시 검색하세요: assembly_bill(${JSON.stringify(suggestions[0].args)}). args는 이번 검색의 대수·발의 유형 같은 조건을 그대로 두고 bill_name만 바꾼 것입니다.`,
+    "후보는 같은 대수의 통합 검색에서 찾은 제안이며 검색 결과가 아닙니다.",
+    `bills는 그 법률명으로 찾은 앞 100건 안의 의안 수입니다${sampled ? "(at_least=true인 후보는 더 있습니다)" : ""}. 그 법률의 모든 개정안을 센 것이라 별칭이 가리키는 특정 개정만의 수가 아닙니다.`,
+    ...(repealed.length > 0
+      ? [`${repealed.join(", ")}에는 폐지법률안이 있습니다(repeal_bills). 의안이 검색된다고 그 법률이 지금 시행 중인 것은 아니니, 폐지안의 처리 결과와 현행 여부를 따로 확인하세요.`]
+      : []),
+  ].join(" ");
 }
 
 export async function handleSearch(api: ApiClient, params: SearchParams, maxPageSize: number): Promise<ToolText> {
@@ -221,7 +251,7 @@ export async function handleSearch(api: ApiClient, params: SearchParams, maxPage
         ...(suggestions.length > 0
           ? {
               suggestions,
-              hint: `약칭이나 별칭으로 보입니다. 의안명에는 정식 법률명이 쓰입니다. 후보(suggestions)로 다시 검색하세요: assembly_bill(bill_name="${suggestions[0].bill_name}"). 후보는 같은 대수의 통합 검색에서 찾은 제안이며 검색 결과가 아닙니다.`,
+              hint: suggestionHint(suggestions),
             }
           : {}),
       }),

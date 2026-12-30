@@ -27,6 +27,11 @@
 | 응답이 줄었을 때 `next`의 "같은 범위 다시 받기"를 보고 그 쪽을 버림 (1.1.14) | 다음 위치가 맞지 않으면 그 쪽의 첫 행부터 다시 안내 | 그 안내는 없어짐. 늘 "다음 페이지"이고 받은 응답을 그대로 이어 붙임. 줄어든 쪽은 전보다 몇 건 덜 담길 수 있음 |
 | `next_period_args`나 회의 상세 `next_args`에 옵션을 직접 다시 넣음 (1.1.14) | `include_explanations`·`age` 등이 빠져 있음 | 이번에 쓴 인자가 모두 들어 있음. 다시 넣지 않아도 됨 |
 | `audit_reports=[]`를 "결과보고서 없음"으로 읽음 (1.1.14) | 구분할 방법 없음 | `related_scope.audit_reports.unmatched`가 있으면 이름으로 잇지 못한 것. `same_year_committees`에서 바뀐 위원회 이름을 확인 |
+| `research_data`의 `cursor`를 직접 만들거나 다른 검색에 다시 씀 (1.1.17) | 형식만 맞으면 받음. 검색어가 달라도 0행과 같은 `cursor`를 `OK`로 돌려줌 | `cursor` 끝에 `;q=…`(검색어 지문)가 붙음. 다른 검색어에 쓰거나 적힌 전체 건수가 지금과 다르면 `INVALID_PARAMETER`. `cursor`를 빼고 처음부터 다시 받을 것. 지문 없는 `cursor`도 받지만 건수는 검사함 |
+| `research_data`에서 `next_args`가 없으면 끝난 것으로 봄 (1.1.17) | 실패한 기관만 남아도 `next_args` | 실패한 기관만 남으면 `next_args` 없이 `status`가 `INCOMPLETE`이고 `retry_cursor`가 실림. 끝났는지는 `status`로 판단 |
+| `assembly_bill` 후보의 `bill_name`만 꺼내 다시 검색 (1.1.17) | `suggestions[].bill_name`, `bills` | `suggestions[].args`를 그대로 넘길 것(대수·발의 유형 유지). `bills`가 일부만 센 값이면 `at_least: true` |
+| 회의 상세 마지막 쪽의 `status`를 `TRUNCATED`로 기대 (1.1.17) | 다 받아도 `TRUNCATED` | 목록을 끝낸 쪽은 `OK`. 남은 쪽이 있으면 `TRUNCATED` |
+| 같은 회의 목록 요청의 응답을 통째로 비교 (1.1.17) | 같은 요청이면 같은 응답 | `collection`(캐시 여부·수집 시각)만 달라질 수 있음. 비교할 때는 이 필드를 빼고, 자료가 최대 1시간 전 것일 수 있음(`collected_at`) |
 | `research_data`의 `next_args`에서 `page`를 읽거나 `next_page_args`를 씀 (1.1.16) | `next_args`·`next_page_args`에 `page`·`page_size` | `next_args`에 `cursor`(기관:받은 건수/전체)가 실리고 `page`는 없음. `next_page_args`는 나오지 않음. `next_args`를 통째로 넘기면 됨. `page`·`page_size`를 직접 올려 넘기는 호출은 그대로 동작 |
 | `research_data` 기관별 묶음의 필드를 고정으로 읽음 (1.1.16) | `기관`·`total`·`items` | 그 목록이 시작한 위치 `offset`이 더해짐 |
 | `assembly_bill`을 별칭(`김영란법` 등)으로 검색 (1.1.16) | 0건, 후보 없음 | 0건이고 `suggestions`에 정식 법률명 후보. `status`는 그대로 `NOT_FOUND` |

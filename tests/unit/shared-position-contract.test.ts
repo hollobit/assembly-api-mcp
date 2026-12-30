@@ -12,6 +12,7 @@ import { createCache, resetSharedCaches } from "../../src/api/cache.js";
 import { createToolRunner } from "../../src/services/tool-runner.js";
 import { collectAgendaMeetings } from "../../src/tools/lite/meeting-agenda.js";
 import { meetingPeriod } from "../../src/tools/lite/session-meeting.js";
+import { queryMark } from "../../src/tools/full/research-cursor.js";
 import { createFakeApi, type Params } from "./helpers/fake-api.js";
 import { codeOf, testConfig } from "./helpers/upstream.js";
 
@@ -28,6 +29,7 @@ const ORGS = {
 type Org = keyof typeof ORGS;
 const ALL = Object.keys(ORGS) as readonly Org[];
 const GRAND_TOTAL = 656;
+const MARK = queryMark("경제");
 
 function stubResearch(totals: Partial<Record<Org, number>> = {}): { count: () => number } {
   let count = 0;
@@ -109,7 +111,7 @@ describe("계약 18 — 연구자료: 기관별 목록이 줄어도 같은 위�
     for (const response of responses) {
       for (const org of ALL) received[org] += ((response[org] as { items: unknown[] }).items).length;
       const cursor = (response.next_args as Payload | undefined)?.cursor;
-      if (cursor !== undefined) expect(cursor).toBe(ALL.map((org) => `${org}:${String(received[org])}/${String(ORGS[org].total)}`).join(","));
+      if (cursor !== undefined) expect(cursor).toBe(`${ALL.map((org) => `${org}:${String(received[org])}/${String(ORGS[org].total)}`).join(",")};q=${MARK}`);
       expect(response.status).toBe(response.truncated !== undefined ? "TRUNCATED" : "OK");
       expect(JSON.stringify(response).length).toBeLessThanOrEqual(40_000);
     }
@@ -129,13 +131,13 @@ describe("계약 18 — 연구자료: 기관별 목록이 줄어도 같은 위�
     expect(((budgetOnly[0].budget as { items: unknown[] }).items).length).toBeGreaterThan(first);
   });
 
-  it("다 받은 기관은 다시 조회하지 않고, 그 기관의 total은 그대로 싣는다", async () => {
-    const seen: string[] = [];
+  it("다 받은 기관은 행을 다시 받지 않고 건수만 확인하며, 그 기관의 total은 그대로 싣는다", async () => {
     stubResearch();
     const spy = vi.mocked(globalThis.fetch);
     const { payload } = await runner.run("research_data", { keyword: "경제", page_size: 50, cursor: "library:6/6,research:50/126,budget:50/486,publications:4/4,future:34/34" });
-    for (const call of spy.mock.calls) seen.push(codeOf(new URL(String(call[0]))));
-    expect(new Set(seen)).toEqual(new Set([ORGS.research.code, ORGS.budget.code]));
+    const pages = spy.mock.calls.map((call) => new URL(String(call[0]))).map((url) => `${codeOf(url)} p${String(url.searchParams.get("pIndex"))}`);
+    // 다 받은 세 기관은 1쪽(처음 받은 쪽이라 캐시에 있다)으로 건수만 보고, 읽는 중인 두 기관은 2쪽을 받는다
+    expect(pages.sort()).toEqual([`${ORGS.budget.code} p2`, `${ORGS.future.code} p1`, `${ORGS.library.code} p1`, `${ORGS.publications.code} p1`, `${ORGS.research.code} p2`].sort());
     expect(payload.total).toBe(GRAND_TOTAL);
     expect(payload.library).toMatchObject({ total: 6, offset: 6, items: [] });
     expect(((payload.research as { items: { 제목: string }[] }).items)[0].제목.startsWith("research-51 ")).toBe(true);
@@ -147,7 +149,7 @@ describe("계약 18 — 연구자료: 기관별 목록이 줄어도 같은 위�
     const titles = ((payload.budget as { items: { 제목: string }[] }).items).map((item) => item.제목.split(" ")[0]);
     expect(titles).toEqual(Array.from({ length: 20 }, (_, i) => `budget-${String(38 + i)}`));
     expect(payload.total).toBe(486);
-    expect((payload.next_args as Payload).cursor).toBe("budget:57/486");
+    expect((payload.next_args as Payload).cursor).toBe(`budget:57/486;q=${MARK}`);
   });
 
   it("cursor와 page를 함께 주면 cursor를 쓰고 page는 무시했다고 알린다", async () => {
@@ -163,7 +165,7 @@ describe("계약 18 — 연구자료: 기관별 목록이 줄어도 같은 위�
     const { payload } = await runner.run("research_data", { keyword: "경제", source: "research", page_size: 25, page: 2 });
     const titles = ((payload.research as { items: { 제목: string }[] }).items).map((item) => item.제목.split(" ")[0]);
     expect(titles).toEqual(Array.from({ length: 25 }, (_, i) => `research-${String(26 + i)}`));
-    expect((payload.next_args as Payload).cursor).toBe("research:50/126");
+    expect((payload.next_args as Payload).cursor).toBe(`research:50/126;q=${MARK}`);
   });
 
   it.each([
@@ -176,16 +178,30 @@ describe("계약 18 — 연구자료: 기관별 목록이 줄어도 같은 위�
     expect(payload.status).toBe("INVALID_PARAMETER");
   });
 
-  it("한 기관이 실패하면 그 기관은 같은 위치로 cursor에 남아 다시 묻는다", async () => {
-    stubResearch();
+  /** 한 기관의 조회만 실패하게 한다 */
+  function failing(org: Org): void {
     const real = vi.mocked(globalThis.fetch).getMockImplementation();
     vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
-      if (codeOf(new URL(String(input))) === ORGS.future.code) throw new Error("boom");
+      if (codeOf(new URL(String(input))) === ORGS[org].code) throw new Error("boom");
       return real!(input, init);
     });
+  }
+
+  it("한 기관이 실패하면 그 기관은 같은 위치로 cursor에 남아 다시 묻는다", async () => {
+    stubResearch();
+    failing("future");
     const { payload } = await runner.run("research_data", { keyword: "경제", page_size: 10 });
     expect(payload.status).toBe("INCOMPLETE");
-    expect((payload.next_args as Payload).cursor).toBe("library:6/6,research:10/126,budget:10/486,publications:4/4,future:0");
+    expect((payload.next_args as Payload).cursor).toBe(`library:6/6,research:10/126,budget:10/486,publications:4/4,future:0;q=${MARK}`);
+  });
+
+  it("실패한 기관만 남으면 next_args를 싣지 않고 retry_cursor를 준다 (실패가 이어져도 같은 요청을 되풀이하지 않는다)", async () => {
+    stubResearch({ research: 3, budget: 3 });
+    failing("future");
+    const { payload } = await runner.run("research_data", { keyword: "경제", page_size: 10 });
+    expect(payload.status).toBe("INCOMPLETE");
+    expect(payload.next_args).toBeUndefined();
+    expect(payload.retry_cursor).toBe(`library:6/6,research:3/3,budget:3/3,publications:4/4,future:0;q=${MARK}`);
   });
 
   it("체험 모드는 이어받을 수 없으므로 cursor를 싣지 않는다", async () => {
@@ -227,6 +243,115 @@ describe("계약 18 — 연구자료: 기관별 목록이 줄어도 같은 위�
   });
 });
 
+describe("계약 20 — cursor는 그 검색의 그 목록에서만 쓴다 (1.1.16 검토: 0행과 같은 cursor를 OK로 되풀이)", () => {
+  const AI = { library: 3, research: 30, budget: 8, publications: 2, future: 2 };
+  const ECONOMY_FIRST = "library:6/6,research:36/126,budget:36/486,publications:4/4,future:34/34";
+
+  it("다른 검색어로 받은 cursor는 거절하고 다음 단계를 싣지 않는다", async () => {
+    stubResearch();
+    const first = (await runner.run("research_data", { keyword: "경제", page_size: 100 })).payload;
+    stubResearch(AI);
+    const { payload, isError } = await runner.run("research_data", { keyword: "인공지능", page_size: 100, cursor: (first.next_args as Payload).cursor });
+    expect(isError).toBe(true);
+    expect(payload.status).toBe("INVALID_PARAMETER");
+    expect(String(payload.error)).toContain("다른 검색어");
+    expect(payload.next_args).toBeUndefined();
+  });
+
+  it("지문 없는 cursor도 전체 건수가 지금과 다르면 거절한다 (보고서의 재현 입력)", async () => {
+    stubResearch(AI);
+    const { payload, isError } = await runner.run("research_data", { keyword: "인공지능", page_size: 100, cursor: ECONOMY_FIRST });
+    expect(isError).toBe(true);
+    expect(payload.status).toBe("INVALID_PARAMETER");
+    expect(String(payload.error)).toContain("처음부터 다시");
+    expect(payload.next_args).toBeUndefined();
+  });
+
+  it.each([
+    ["줄었다 (26 → 25건): 빈 응답을 되풀이하지 않는다", 25],
+    ["늘었다 (26 → 27건): 마지막 1건을 모른 채 끝내지 않는다", 27],
+  ])("받는 도중 자료가 %s", async (_label, now) => {
+    stubResearch({ budget: 26 });
+    const first = (await runner.run("research_data", { keyword: "경제", source: "budget", page_size: 25 })).payload;
+    expect((first.next_args as Payload).cursor).toBe(`budget:25/26;q=${MARK}`);
+    vi.restoreAllMocks();
+    stubResearch({ budget: now });
+    const { payload, isError } = await runner.run("research_data", first.next_args as Payload);
+    expect(isError).toBe(true);
+    expect(payload.status).toBe("INVALID_PARAMETER");
+    expect(payload.next_args).toBeUndefined();
+  });
+
+  it("다 받은 기관에 자료가 더해져도 알아챈다", async () => {
+    stubResearch({ library: 7 });
+    const { payload, isError } = await runner.run("research_data", { keyword: "경제", page_size: 50, cursor: `library:6/6,research:50/126,budget:50/486,publications:4/4,future:34/34;q=${MARK}` });
+    expect(isError).toBe(true);
+    expect(String(payload.error)).toContain("국회도서관");
+  });
+
+  it("자료가 그대로면 같은 cursor는 늘 같은 다음 행을 준다 (정상 이어받기는 그대로)", async () => {
+    stubResearch();
+    const { payload } = await runner.run("research_data", { keyword: "경제", page_size: 100, cursor: `${ECONOMY_FIRST};q=${MARK}` });
+    expect(payload.status).toBe("TRUNCATED");
+    expect(((payload.research as { items: { 제목: string }[] }).items)[0].제목.startsWith("research-37 ")).toBe(true);
+    expect((payload.next_args as Payload).cursor).not.toBe(`${ECONOMY_FIRST};q=${MARK}`);
+  });
+
+  it("next_args를 따라가는 동안 cursor는 한 번도 되풀이되지 않는다", async () => {
+    stubResearch();
+    const { responses } = await collect({ keyword: "경제", page_size: 100 });
+    const cursors = responses.map((r) => (r.next_args as Payload | undefined)?.cursor).filter((c) => c !== undefined);
+    expect(new Set(cursors).size).toBe(cursors.length);
+  });
+
+  it("체험 모드에서 직접 준 위치는 표본 안에서 그만큼 건너뛴다 (앞 5건을 다시 주지 않는다)", async () => {
+    // 체험 모드의 상위 API는 쪽 인자를 보지 않고 늘 앞 5건을 준다
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
+      ALLNABOPBLM: [{ head: [{ list_total_count: 486 }, { RESULT: { CODE: "INFO-000", MESSAGE: "ok" } }] }, { row: Array.from({ length: 5 }, (_, i) => ({ MTR_TTL: `budget-${String(i + 1)}` })) }],
+    })));
+    const keyless = createToolRunner(testConfig({ profile: "full", apiKeys: { assemblyApiKey: "" } }));
+    const { payload } = await keyless.run("research_data", { keyword: "경제", source: "budget", page_size: 5, cursor: "budget:2/486" });
+    expect(((payload.budget as { items: { 제목: string }[] }).items).map((item) => item.제목)).toEqual(["budget-3", "budget-4", "budget-5"]);
+    expect(payload.status).toBe("LIMITED");
+    expect(payload.next_args).toBeUndefined();
+  });
+});
+
+describe("연구자료: 원자료에 두 번 실린 같은 기록", () => {
+  /** 입법조사처의 3·4번째 행이 같은 기록인 원자료 */
+  function stubWithDuplicate(): void {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const code = codeOf(url);
+      const size = Number(url.searchParams.get("pSize"));
+      const start = (Number(url.searchParams.get("pIndex")) - 1) * size;
+      const all = Array.from({ length: 6 }, (_, i) => {
+        const n = i === 3 ? 3 : i + 1;
+        return { MTR_DIV: "보고서", MTR_TTL: `자료 ${String(n)}`, WRT_DT: "2014-02-05", LINK_URL: `https://example.invalid/${String(n)}` };
+      });
+      const rows = code === ORGS.research.code ? all.slice(start, start + size) : [];
+      if (rows.length === 0) return new Response(JSON.stringify({ RESULT: { CODE: "INFO-200", MESSAGE: "해당하는 데이터가 없습니다." } }));
+      return new Response(JSON.stringify({ [code]: [{ head: [{ list_total_count: 6 }, { RESULT: { CODE: "INFO-000", MESSAGE: "ok" } }] }, { row: rows }] }));
+    });
+  }
+
+  it("행은 그대로 싣고(total·cursor와 맞게) 같은 기록의 수를 duplicate_rows로 알린다", async () => {
+    stubWithDuplicate();
+    const { payload } = await runner.run("research_data", { keyword: "경제", source: "research", page_size: 5 });
+    const section = payload.research as { items: unknown[]; total: number; duplicate_rows?: number };
+    expect(section.items).toHaveLength(5);
+    expect(section.total).toBe(6);
+    expect(section.duplicate_rows).toBe(1);
+    expect((payload.next_args as Payload).cursor).toBe(`research:5/6;q=${MARK}`);
+  });
+
+  it("중복이 없는 목록에는 표시하지 않는다", async () => {
+    stubResearch();
+    const { payload } = await runner.run("research_data", { keyword: "경제", page_size: 10 });
+    for (const org of ALL) expect(payload[org]).not.toHaveProperty("duplicate_rows");
+  });
+});
+
 /** 응답이 시작한 행 위치: 앞선 응답들이 예산정책처(가장 긴 목록)에서 남긴 건수의 합 */
 function responseStart(response: Payload, all: readonly Payload[]): number {
   return all.slice(0, all.indexOf(response)).reduce((sum, r) => sum + (r.budget as { items: unknown[] }).items.length, 0);
@@ -264,7 +389,9 @@ describe("계약 18 — 회의 상세: 의안·안건·부록이 줄어도 같�
     }
     expect(bills).toEqual(Array.from({ length: 318 }, (_, i) => `PRC_${String(i + 1)}`));
     expect(agenda).toEqual(Array.from({ length: 140 }, (_, i) => `VCONFBLLLIST-${String(i + 1)}`));
-    expect(statuses).not.toContain("OK");
+    // 목록이 남은 쪽은 TRUNCATED, 목록을 끝낸 마지막 쪽만 OK다 (1.1.16은 다 받은 마지막 쪽도 TRUNCATED였다)
+    expect(statuses.slice(0, -1)).not.toContain("OK");
+    expect(statuses.at(-1)).toBe("OK");
     // 줄기 전의 위치를 가리키는 "다음 쪽: page=2, page_size=100" 안내가 남으면 안 된다
     expect(cutNotice).toContain("next_args");
     expect(cutNotice).not.toContain("page_size=100");

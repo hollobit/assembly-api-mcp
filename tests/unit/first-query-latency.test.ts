@@ -5,7 +5,7 @@
  *   1. 전체가 예산 안이면 구간이 정해지는 대로 나머지 쪽을 받기 시작한다 (모든 구간의 첫 쪽을 기다리지 않는다).
  *   2. 끝난 지 오래된 기간의 수집 결과는 오래 둔다 (2분마다 첫 조회를 되풀이하지 않는다).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { type ApiClient } from "../../src/api/client.js";
 import { collectionTtl } from "../../src/tools/lite/meeting-agenda.js";
 import { collectByPrefix } from "../../src/tools/lite/meeting-collect.js";
@@ -98,4 +98,58 @@ describe("수집 결과를 두는 시간", () => {
     ["앞날까지", "2027-01-31", 120],
     ["날짜가 아닌 값", "", 120],
   ])("%s", (_label, to, seconds) => expect(collectionTtl(to, TODAY)).toBe(seconds));
+});
+
+describe("보관 시간이 지난 수집 결과는 우선 주고 뒤에서 새로 받는다", () => {
+  // 지연 import: 위 시험과 달리 캐시와 시계를 함께 다룬다
+  const setup = async (): Promise<{ ask: (page?: number) => Promise<Record<string, unknown>>; calls: () => number }> => {
+    const { createCache } = await import("../../src/api/cache.js");
+    const { handleMeeting } = await import("../../src/tools/lite/session-meeting.js");
+    let calls = 0;
+    const cache = createCache({ enabled: true, ttlStatic: 86_400, ttlDynamic: 3600 });
+    const fetchOpenAssembly = async (): Promise<{ totalCount: number; rows: unknown[] }> => {
+      calls += 1;
+      return { totalCount: 1, rows: [{ CONFER_NUM: "N1", CONF_DATE: "2026-12-01", TITLE: "제1차", COMM_NAME: "정무위원회", SUB_NAME: "법률안", DAE_NUM: 22 }] };
+    };
+    const api = { fetchOpenAssembly, cache, keyless: false } as unknown as ApiClient;
+    const ask = (page: number = 1): Promise<Record<string, unknown>> =>
+      handleMeeting(api, { type: "meeting", meeting_type: "위원회", date_from: "2026-12", page } as Parameters<typeof handleMeeting>[1], { defaultPageSize: 20, maxPageSize: 100 });
+    return { ask, calls: () => calls };
+  };
+  const cacheOf = (payload: Record<string, unknown>): unknown => (payload.collection as { cache: string }).cache;
+
+  it("새로 받음 → 캐시 → 지난 캐시(뒤에서 갱신) → 한도를 넘으면 새로 받음", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-30T00:00:00Z"));
+      const { ask, calls } = await setup();
+      const first = await ask();
+      const cold = calls();
+      expect(cacheOf(first)).toBe("miss");
+      expect((first.collection as { collected_at: string }).collected_at).toBe("2026-12-30T00:00:00.000Z");
+
+      vi.setSystemTime(new Date("2026-12-30T00:01:00Z"));
+      expect(cacheOf(await ask())).toBe("hit");
+      expect(calls()).toBe(cold);
+
+      // 2분이 지났다: 기다리지 않고 지난 결과를 받고, 뒤에서 한 번 새로 받는다
+      vi.setSystemTime(new Date("2026-12-30T00:10:00Z"));
+      const stale = await ask();
+      expect(cacheOf(stale)).toBe("stale");
+      expect((stale.collection as { collected_at: string }).collected_at).toBe("2026-12-30T00:00:00.000Z");
+      await vi.waitFor(async () => expect(cacheOf(await ask())).toBe("hit"));
+      // 갱신은 한 번만 일어난다 (지난 결과를 받는 요청이 겹쳐도)
+      expect(calls()).toBe(cold * 2);
+      const refreshed = await ask();
+      expect((refreshed.collection as { collected_at: string }).collected_at.startsWith("2026-12-30T00:10:0")).toBe(true);
+
+      // 한 시간 넘게 지난 결과는 쓰지 않는다
+      vi.setSystemTime(new Date("2026-12-30T02:00:00Z"));
+      const late = await ask();
+      expect(cacheOf(late)).toBe("miss");
+      expect((late.collection as { collected_at: string }).collected_at).toBe("2026-12-30T02:00:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

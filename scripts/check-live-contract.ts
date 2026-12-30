@@ -267,6 +267,27 @@ async function checkResearch(keyword: string): Promise<void> {
   process.stdout.write(`  연구자료 ${keyword}: ${String(received)}행 (25건씩 ${String(base.steps)}회, 100건씩 ${String(large.steps)}회)\n`);
 }
 
+/** 계약 20: cursor는 그 검색에서만 쓴다. 다른 검색어에 넘기면 거절하고, 따라가는 동안 같은 cursor가 되풀이되지 않는다 */
+async function checkCursorSafety(): Promise<void> {
+  const first = (await fullRunner.run("research_data", { keyword: "경제", page_size: 100 })).payload as Payload;
+  const cursor = (first.next_args as Record<string, unknown> | undefined)?.cursor;
+  check(typeof cursor === "string", "연구자료 경제: 첫 응답에 cursor가 없다");
+  for (const given of [cursor, String(cursor).split(";")[0]]) {
+    const other = await fullRunner.run("research_data", { keyword: "인공지능", page_size: 100, cursor: given });
+    const payload = other.payload as Payload;
+    check(other.isError === true && payload.status === "INVALID_PARAMETER" && payload.next_args === undefined, `다른 검색어에 넘긴 cursor(${String(given)})를 거절하지 않았다: ${String(payload.status)}`);
+  }
+  const seen = new Set<string>();
+  let next: Record<string, unknown> | undefined = { keyword: "경제", page_size: 100 };
+  for (let steps = 0; next && steps < MAX_PAGES; steps += 1) {
+    const payload = (await fullRunner.run("research_data", next)).payload as Payload;
+    next = payload.next_args as Record<string, unknown> | undefined;
+    if (!next) break;
+    check(!seen.has(String(next.cursor)), `연구자료 경제: 같은 cursor가 되풀이됐다 (${String(next.cursor)})`);
+    seen.add(String(next.cursor));
+  }
+}
+
 const AGES_TO_SEARCH = [22, 21, 20] as const;
 
 /** 별칭 표의 정식 법률명은 의안명에 그 표기 그대로 나온다 (가운뎃점 같은 글자 하나만 달라도 후보가 0건이 된다) */
@@ -280,6 +301,14 @@ async function checkAliases(): Promise<void> {
       found = (await api.fetchOpenAssembly(API_CODES.ALL_BILLS, { ERACO: `제${String(age)}대`, BILL_NM: name, pIndex: 1, pSize: 1 })).totalCount;
     }
     check(found > 0, `별칭 표의 법률명이 의안명에 없다: ${name}`);
+  }
+  // 후보의 args는 이번 검색의 대수·발의 유형을 그대로 둔다 (법률명만 넘기면 22대 의원발의로 바뀐다)
+  const older = (await runner.run("assembly_bill", { bill_name: "김영란법", age: 21, bill_type: "all" })).payload as Payload;
+  const retry = (older.suggestions as { args: Record<string, unknown> }[] | undefined)?.[0]?.args;
+  check(retry?.age === 21 && retry.bill_type === "all", `김영란법 21대: 후보의 args에 조건이 없다 (${JSON.stringify(retry)})`);
+  if (retry) {
+    const again = (await runner.run("assembly_bill", retry)).payload as Payload;
+    check(Number(again.total) > 0 && itemsOf(again).every((item) => String(item["의안번호"]).startsWith("21")), `김영란법 21대: args로 다시 찾은 결과에 다른 대수가 섞였다 (total ${String(again.total)})`);
   }
   const yellow = (await runner.run("assembly_bill", { bill_name: "노란봉투법" })).payload as Payload;
   check(yellow.status === "NOT_FOUND" && Array.isArray(yellow.suggestions) && yellow.suggestions.length > 0, `노란봉투법: 후보가 없다 (${String(yellow.status)})`);
@@ -327,6 +356,7 @@ await checkCutPages({ meeting_type: "위원회", date_from: "2025-11" }, 99);
 await checkCutPages({ meeting_type: "소위원회", date_from: "2025" }, 100);
 await checkCarriedOptions();
 for (const keyword of ["경제", "인공지능"]) await checkResearch(keyword);
+await checkCursorSafety();
 await checkAliases();
 await checkEndDates("소위원회", "해양수산법안심사소위원회");
 await checkEndDates("위원회", "조세소위원회");

@@ -53,8 +53,11 @@ describe("0건인 의안명 검색", () => {
     const payload = await search(api, { bill_name: "인공지능기본법" });
     expect(payload.status).toBe("NOT_FOUND");
     expect(payload.total).toBe(0);
-    expect(payload.suggestions).toEqual([{ bill_name: AI_ACT, bills: 2 }, { bill_name: "인공지능기술 기본법", bills: 1 }]);
-    expect(String(payload.hint)).toContain(`assembly_bill(bill_name="${AI_ACT}")`);
+    expect(payload.suggestions).toEqual([
+      { bill_name: AI_ACT, bills: 2, args: { bill_name: AI_ACT } },
+      { bill_name: "인공지능기술 기본법", bills: 1, args: { bill_name: "인공지능기술 기본법" } },
+    ]);
+    expect(String(payload.hint)).toContain(`assembly_bill({"bill_name":"${AI_ACT}"})`);
   });
 
   it("정식명에서 띄어 쓰인 약칭은 핵심어 앞부분으로 한 번 더 찾는다", async () => {
@@ -130,8 +133,44 @@ describe("별칭으로 불리는 법 (정식 법률명과 겹치는 글자가 �
   it("0건 응답에 후보와 안내가 실리고 상태는 NOT_FOUND 그대로다", async () => {
     const payload = await search(api(), { bill_name: "노란봉투법" });
     expect(payload.status).toBe("NOT_FOUND");
-    expect(payload.suggestions).toEqual([{ bill_name: UNION_ACT, bills: 2 }]);
-    expect(String(payload.hint)).toContain(`bill_name="${UNION_ACT}"`);
+    expect(payload.suggestions).toEqual([{ bill_name: UNION_ACT, bills: 2, args: { bill_name: UNION_ACT } }]);
+    expect(String(payload.hint)).toContain(`"bill_name":"${UNION_ACT}"`);
+  });
+
+  it("후보의 args는 이번 검색의 대수·발의 유형·상태를 그대로 두고 bill_name만 바꾼다 (쪽은 처음으로)", async () => {
+    const payload = await search(api(), { bill_name: "노란봉투법", age: 21, bill_type: "all", status: "all", page_size: 5, page: 1 });
+    const [suggestion] = payload.suggestions as { args: Record<string, unknown> }[];
+    expect(suggestion.args).toEqual({ bill_name: UNION_ACT, age: 21, bill_type: "all", status: "all", page_size: 5 });
+    expect(String(payload.hint)).toContain(`"age":21`);
+    expect(String(payload.hint)).toContain(`"bill_type":"all"`);
+  });
+
+  it("args로 다시 검색하면 같은 대수에서 찾는다 (21대 검색이 22대로 바뀌지 않는다)", async () => {
+    const fake = createFakeApi({
+      [API_CODES.ALL_BILLS]: (p: Params) => (p.ERACO === "제21대" ? ROWS.filter((row) => String(row.BILL_NM).includes(String(p.BILL_NM))) : []),
+    });
+    const first = await search(fake.api, { bill_name: "노란봉투법", age: 21, bill_type: "all" });
+    const [suggestion] = first.suggestions as { args: Record<string, unknown> }[];
+    const again = await search(fake.api, suggestion.args);
+    expect(again.total).toBe(2);
+    expect(fake.paramsOf(API_CODES.ALL_BILLS).every((p) => p.ERACO === "제21대")).toBe(true);
+  });
+
+  it("표본이 검색 결과를 다 담지 못하면 at_least로 알리고 안내에 뜻을 적는다", async () => {
+    const many = createFakeApi({
+      [API_CODES.ALL_BILLS]: (p: Params) => ({
+        totalCount: 209,
+        rows: String(p.BILL_NM) === UNION_ACT ? Array.from({ length: 100 }, () => ({ BILL_NM: `${UNION_ACT} 일부개정법률안` })) : [],
+      }),
+    });
+    const { api: manyApi } = many;
+    // 직접 일치는 0건이어야 후보를 찾는다
+    const zero = createFakeApi({ [API_CODES.ALL_BILLS]: (p: Params) => (String(p.BILL_NM) === UNION_ACT ? { totalCount: 209, rows: Array.from({ length: 100 }, () => ({ BILL_NM: `${UNION_ACT} 일부개정법률안` })) } : []) });
+    expect(await suggestLawNames(manyApi, "노란봉투법")).toEqual([{ bill_name: UNION_ACT, bills: 100, at_least: true }]);
+    const payload = await search(zero.api, { bill_name: "노란봉투법", bill_type: "all" });
+    expect((payload.suggestions as { at_least?: boolean }[])[0].at_least).toBe(true);
+    expect(String(payload.hint)).toContain("at_least");
+    expect(String(payload.hint)).toContain("특정 개정만의 수가 아닙니다");
   });
 
   it("표의 법률이 이 대수에 없으면 약칭 풀이로 넘어가고, 거기서도 없으면 후보가 없다", async () => {
@@ -145,5 +184,22 @@ describe("별칭으로 불리는 법 (정식 법률명과 겹치는 글자가 �
       expect(names.length).toBeGreaterThan(0);
       for (const name of names) expect(name.trim()).toBe(name);
     }
+  });
+
+  it("후보 법률에 폐지법률안이 있으면 repeal_bills와 안내로 알린다 (검색된다고 현행 법률인 것은 아니다)", async () => {
+    const ACT = "이동통신단말장치 유통구조 개선에 관한 법률";
+    const fake = createFakeApi({
+      [API_CODES.ALL_BILLS]: (p: Params) => [{ BILL_NM: `${ACT} 폐지법률안` }, { BILL_NM: `${ACT} 일부개정법률안` }, { BILL_NM: `${ACT} 폐지법률안(대안)` }]
+        .filter((row) => row.BILL_NM.includes(String(p.BILL_NM))),
+    });
+    const payload = await search(fake.api, { bill_name: "단통법" });
+    expect(payload.suggestions).toEqual([{ bill_name: ACT, bills: 3, repeal_bills: 2, args: { bill_name: ACT } }]);
+    expect(String(payload.hint)).toContain("폐지법률안이 있습니다");
+  });
+
+  it("폐지법률안이 없으면 repeal_bills도 그 안내도 없다", async () => {
+    const payload = await search(api(), { bill_name: "노란봉투법" });
+    expect((payload.suggestions as Record<string, unknown>[])[0]).not.toHaveProperty("repeal_bills");
+    expect(String(payload.hint)).not.toContain("폐지법률안");
   });
 });
