@@ -1,7 +1,7 @@
 # MCP 도구 매핑 가이드
 
 > 도구별 인자와 동작, 응답 형식, 설계 원칙을 정리합니다.
-> 기준: v1.1.16 (2026-12-30)
+> 기준: v1.1.17 (2026-12-30)
 > 도구가 부르는 API 코드 전체는 [mcp-api.md](mcp-api.md)에 있습니다.
 
 ---
@@ -43,7 +43,9 @@ assembly_session(date_from="2026-12-29")    → 일정
 
 `page`와 `page_size`는 1 이상의 정수만 받습니다. `query_assembly`의 `params`에 넣은 `pIndex`·`pSize`도 같은 규칙으로 `page`·`page_size`에 합쳐집니다.
 
-일부만 조회하거나 담은 항목이 있으면 `coverage`에 항목별 `{ total, returned }`를 싣고 `status`가 `TRUNCATED`가 됩니다. 추적 모드의 `coverage.histories`에는 처리 경과를 조회하지 않은 의안번호(`not_loaded`)가, `bill_detail`에는 `page_size`에서 끊은 `proposers`·`meetings.committee_meetings`·`meetings.law_committee_meetings`·`minutes`가 실립니다.
+일부만 조회하거나 담은 항목이 있으면 `coverage`에 항목별 `{ total, returned }`를 싣고 `status`가 `TRUNCATED`가 됩니다. 쪽으로 나눠 주는 목록의 마지막 쪽(`from`이 있고 `remaining`이 0)은 일부로 치지 않습니다(v1.1.17).
+
+회의 목록 응답의 `collection`은 그 응답의 수집 결과를 어떻게 얻었는지 알려 줍니다(v1.1.17): `cache`(`miss`=새로 받음, `hit`=보관 시간 안, `stale`=보관 시간이 지난 결과를 주고 뒤에서 새로 받는 중), `collected_at`(받은 시각), `upstream_requests`, `agenda_rows`. 보관 시간은 최근 기간 2분·끝난 지 90일 넘은 기간 6시간이고, 지난 결과는 각각 1시간·24시간까지만 씁니다. 추적 모드의 `coverage.histories`에는 처리 경과를 조회하지 않은 의안번호(`not_loaded`)가, `bill_detail`에는 `page_size`에서 끊은 `proposers`·`meetings.committee_meetings`·`meetings.law_committee_meetings`·`minutes`가 실립니다.
 
 여러 API를 함께 부르는 도구는 실패한 부분을 응답에 표시하고 나머지를 돌려줍니다. 실패를 빈 결과로 숨기지 않습니다. 일부 조회가 실패해 결과를 확정할 수 없으면 `status`가 `INCOMPLETE`입니다. 실패한 항목은 `section_errors`나 해당 항목의 `error`에 나옵니다.
 
@@ -141,6 +143,8 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 
 의안명 검색이 0건이고 검색어가 붙여 쓴 법 이름 꼴(`인공지능기본법`, `중대재해처벌법`)이면 정식 법률명 후보를 `suggestions`에 싣습니다(v1.1.15). 같은 대수의 통합 검색에서 핵심어가 들어 있고 같은 종류(기본법·특별법·법)로 끝나는 법률명을 많은 순으로 최대 5개 찾습니다. `status`는 `NOT_FOUND` 그대로이며, 후보의 `bill_name`으로 다시 검색하면 됩니다. 별칭(`김영란법`, `노란봉투법`, `민식이법`, `데이터3법`, `단통법` 등 41개)은 표에서 정식 법률명을 찾아, 그 법률의 의안이 해당 대수에 있으면 후보로 냅니다(v1.1.16). 여러 법률을 가리키는 별칭은 모두 냅니다. 표에 없는 별칭과 특정 사건의 일회성 법안 이름(특검법 등)은 후보가 없습니다.
 
+후보마다 다시 검색할 인자 `args`가 있습니다(v1.1.17). 이번 검색의 `age`·`bill_type`·`status`·`committee`를 그대로 두고 `bill_name`만 바꾼 것이니 그대로 넘기세요(법률명만 넘기면 22대 의원발의 검색으로 바뀝니다). `bills`는 그 법률명으로 찾은 앞 100건 안의 의안 수이고, 검색 결과가 그보다 많으면 `at_least: true`가 붙습니다. 그 법률의 모든 개정안을 센 수라 별칭이 가리키는 특정 개정만의 수가 아닙니다. 표본에 그 법률의 폐지법률안이 있으면 `repeal_bills`에 그 수가 실립니다(`단통법`). 의안이 검색된다고 지금 시행 중인 법률인 것은 아니며, 현행 여부는 이 서버가 알려 주지 않습니다.
+
 추적 모드(`keywords`)는 쪽을 넘기지 않습니다. 키워드마다 앞에서 `page_size`건씩 모으고, 키워드별 전체 건수를 `keyword_totals`에 싣습니다. `bill_name`·`proposer`·`committee`·`status`·`page`는 적용되지 않으며, 준 경우 `ignored_filters`와 `notice`로 알립니다.
 
 `include_history=true`의 처리 경과(`histories`)는 의안번호로 확정한 그 의안의 기록입니다. 의안 심사정보 API(`BILLJUDGE`)는 의안명·의안ID·의안번호 필터를 모두 무시하고 전체 목록을 주므로 쓰지 않습니다(1.1.2까지는 이 API 때문에 다른 의안의 이력이 붙었습니다). 요청과 다른 의안의 자료가 돌아오면 붙이지 않고 `section_errors`에 남깁니다. 처리 경과는 앞의 5건만 조회하며, 나머지 의안번호는 `coverage.histories.not_loaded`에 실립니다(심사 전이라는 뜻이 아닙니다).
@@ -156,7 +160,7 @@ v0.7까지는 1명만 찾으면 분석까지 자동으로 실행했지만, 지�
 | `type="schedule"` | 일정. 기본은 오늘부터 2주, `date_from`~`date_to`는 최대 6개월. `keyword`, `committee`로 거름 |
 | `type="meeting"` | 회의록. 회의 단위로 묶어 안건을 함께 표시 |
 | `meeting_type` | 위원회(기본), 본회의, 소위원회, 국정감사, 인사청문회, 공청회, 예결위, 특별위, 국정조사, 시정연설, 인사청문, 토론회 |
-| `conf_id` | 회의 1건의 상세, 의안·안건 목록, 부록. 목록은 한 쪽에 100건씩이고, 더 있으면 `coverage`(전체·담은 건수·시작 위치)와 `TRUNCATED`로 알림. `page`로 이어 받음. 회의의 대수와 다른 `age`는 거절 |
+| `conf_id` | 회의 1건의 상세, 의안·안건 목록, 부록. 목록은 한 쪽에 100건씩이고, 더 있으면 `coverage`(전체·담은 건수·시작 위치)와 `TRUNCATED`로 알림. `page`로 이어 받음. 목록을 끝낸 마지막 쪽은 `OK`(v1.1.17). 회의의 대수와 다른 `age`는 거절 |
 | `include_explanations=true` | 이 쪽에 실린 회의(`conf_id`를 주면 그 회의)의 제안설명서 포함 (없으면 빈 배열). 회의 목록 전 종류와 회의 상세에서 같음 |
 | `type="vote"` | 의안별 표결현황 목록. `keyword`로 의안명 검색. 날짜·위원회 조건은 적용되지 않음 |
 | `type="vote"` + `bill_id` | 찬반 집계, 정당별 집계, 반대·기권·불참 의원 명단 |
@@ -298,7 +302,9 @@ Lite에서는 `assembly_org(committee_name="…", include_members=true)`로 위�
 | `future` | 국회미래연구원 |
 | `all` (기본) | 위 전부. 예전 이름 `all_integrated`도 받음 |
 
-기관별 목록(`library.items` 등)은 위치를 따로 가집니다(v1.1.16). 남은 자료가 있으면 `next_args`에 `cursor`(`library:6/6,budget:37/486` = 기관:받은 건수/전체)가 실리고, 묶음마다 그 목록이 시작한 위치 `offset`이 있습니다. 응답이 길면 목록을 줄이고 `status`가 `TRUNCATED`가 되며, `cursor`는 실제로 실린 행의 다음을 가리킵니다. 짧은 기관이 끝나면 남은 기관이 응답을 채우고, 다 받은 기관은 다시 조회하지 않습니다. `next_args`만 따라가면 모든 기관의 모든 행을 한 번씩 받습니다. `page`·`page_size`를 직접 넘기는 호출도 그대로 되며(`cursor`와 함께 주면 `cursor`를 씁니다), 조회에 실패한 기관은 같은 위치로 `cursor`에 남습니다. `total`은 기관별 총수의 합이고 어느 쪽에서든 같습니다(자료가 끝난 기관도 총수는 그대로 싣습니다).
+기관별 목록(`library.items` 등)은 위치를 따로 가집니다(v1.1.16). 남은 자료가 있으면 `next_args`에 `cursor`(`library:6/6,budget:37/486` = 기관:받은 건수/전체)가 실리고, 묶음마다 그 목록이 시작한 위치 `offset`이 있습니다. 응답이 길면 목록을 줄이고 `status`가 `TRUNCATED`가 되며, `cursor`는 실제로 실린 행의 다음을 가리킵니다. 짧은 기관이 끝나면 남은 기관이 응답을 채우고, 다 받은 기관은 다시 조회하지 않습니다. `next_args`만 따라가면 모든 기관의 모든 행을 한 번씩 받습니다. `page`·`page_size`를 직접 넘기는 호출도 그대로 되며(`cursor`와 함께 주면 `cursor`를 씁니다), 조회에 실패한 기관은 같은 위치로 `cursor`에 남습니다. 원자료에 같은 기록이 두 번 실린 행은 그대로 싣고, 그 응답의 목록에서 제목·작성일·링크가 같은 건수를 묶음의 `duplicate_rows`로 알립니다(v1.1.17). 행 수와 자료 건수가 다를 수 있다는 표시이며, 다른 응답에 나뉜 중복은 세지 못합니다.
+
+`cursor`는 그것을 받은 검색의 그 시점 목록에서만 뜻이 있습니다(v1.1.17). 끝에 검색어의 지문(`;q=…`)이 붙고, 다른 검색어에 넘기거나 적힌 전체 건수가 지금과 다르면(받는 도중 자료가 늘거나 줄면) `INVALID_PARAMETER`로 거절합니다. 그때는 `cursor`를 빼고 처음부터 다시 받고, 이미 받은 행과 합치지 마세요. `next_args`는 이 응답에 행이 실렸을 때만 나옵니다. 실패한 기관만 남으면 `status`가 `INCOMPLETE`이고 `next_args` 대신 `retry_cursor`가 실립니다. `total`은 기관별 총수의 합이고 어느 쪽에서든 같습니다(자료가 끝난 기관도 총수는 그대로 싣습니다).
 
 ### 11. `get_nabo` — 국회예산정책처
 

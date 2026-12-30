@@ -202,9 +202,19 @@ const queryHints: Hinter = (args, payload) => ({
   notFound: `조건에 맞는 자료가 없습니다. discover_apis(api_code="${String(args.api_code ?? "")}")로 인자 이름과 예시 값을 확인하세요.`,
 });
 
-const billDetailHints: Hinter = (args) => ({
+/** 대안에 반영되어 폐기된 의안인지 (처리상태나 심사경과의 결과로 안다) */
+function absorbedIntoAlternative(payload: Payload): boolean {
+  const detail = payload.detail as Record<string, unknown> | undefined;
+  const lifecycle = payload.lifecycle as Record<string, unknown> | undefined;
+  return [detail?.["처리상태"], lifecycle?.["본회의_결과"], lifecycle?.["소관위_처리결과"]].some((value) => text(value)?.includes("대안반영폐기"));
+}
+
+const billDetailHints: Hinter = (args, payload) => ({
   next: [
-    `의원별 표결: assembly_session(type="vote", bill_id="${String(args.bill_id ?? "")}")`,
+    // 대안반영폐기된 원안은 표결하지 않는다. 표결 조회를 권하면 빈 결과를 "표결 없음"이나 대안의 표결로 잘못 읽는다.
+    absorbedIntoAlternative(payload)
+      ? "이 의안은 대안에 반영되어 폐기됐습니다. 본회의 표결은 이 의안이 아니라 대안(위원장 제안)에서 이뤄졌으니, 대안의 표결 수치를 이 의안의 것으로 옮기지 마세요. 대안 찾기: assembly_bill(bill_name=\"법률명의 핵심어\", bill_type=\"all\") — 위원장 대안은 bill_type=\"all\"이어야 나옵니다"
+      : `의원별 표결: assembly_session(type="vote", bill_id="${String(args.bill_id ?? "")}")`,
     ...(Array.isArray(args.fields) && args.fields.includes("summary")
       ? []
       : [`제안이유·주요내용: bill_detail(bill_id="${String(args.bill_id ?? "")}", fields=["summary"])`]),

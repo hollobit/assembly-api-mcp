@@ -25,6 +25,14 @@ const CLOSED_PERIOD_TTL_SECONDS = 6 * 3600;
 /** 회의록·부록이 뒤늦게 올라오는 기간. 종료일이 이보다 더 지났으면 끝난 기간으로 본다. */
 const CLOSED_AFTER_DAYS = 90;
 
+/**
+ * 보관 시간이 지난 수집 결과를 "우선 주고 뒤에서 새로 받는" 한도. 한 해의 수집은 수 초가 걸리는데,
+ * 2분이 지났다고 호출자를 그만큼 기다리게 할 까닭이 없다(다른 도구의 조회 결과도 1시간까지 캐시에서 나온다).
+ * 한도를 넘은 결과는 쓰지 않고 새로 받는다. 응답의 collection.collected_at으로 언제 받은 것인지 알 수 있다.
+ */
+const MAX_STALE_SECONDS = 3600;
+const MAX_STALE_CLOSED_SECONDS = 24 * 3600;
+
 /** 수집 결과를 캐시에 둘 시간: 끝난 지 오래된 기간은 길게, 아직 바뀔 수 있는 기간은 짧게 */
 export function collectionTtl(rangeTo: string, today: string = todayKst()): number {
   const days = (Date.parse(today) - Date.parse(rangeTo)) / 86_400_000;
@@ -150,11 +158,17 @@ interface RawCollection {
   /** 이 결과를 만드느라 상위 API에 보낸 요청 수와 받은 안건 행 수 (진단용) */
   readonly requests: number;
   readonly rows: number;
+  /** 수집을 마친 시각 (ms) */
+  readonly collectedAt: number;
 }
+
+/** 이 응답이 수집 결과를 어떻게 얻었는지: 새로 받음, 보관 시간 안의 캐시, 보관 시간이 지난 캐시(뒤에서 새로 받는 중) */
+export type CacheUse = "miss" | "hit" | "stale";
 
 export interface AgendaCollection extends RawCollection {
   /** 실제로 조회한 기간 (한 번에 받을 수 있는 만큼으로 줄었을 수 있다). 늘 현재 요청에서 다시 만든다 */
   readonly period: MeetingPeriod;
+  readonly cacheUse: CacheUse;
 }
 
 interface AgendaQuery {
@@ -229,6 +243,7 @@ async function collectFresh(api: ApiClient, scope: CollectionScope): Promise<Raw
   return {
     ...(resumeFrom ? { resumeFrom } : {}),
     requests,
+    collectedAt: Date.now(),
     rows: received.reduce((sum, r) => sum + r.rows.length, 0),
     ages: [...new Set(collected.map((c) => c.query.age))],
     meetings,
@@ -271,8 +286,19 @@ export async function collectAgendaMeetings(
   };
   const key = `meetings:${JSON.stringify(scope)}`;
   const cache = api.keyless ? undefined : (api.cache as ApiClient["cache"] | undefined);
-  const raw = cache?.get<RawCollection>(key) ?? await collectOnce(api, scope, key, cache);
-  return { ...raw, period: clipped(period, raw.resumeFrom) };
+  const ttl = collectionTtl(scope.range.to);
+  // 보관 시간이 지난 결과는 우선 쓰고 뒤에서 새로 받는다. 일부만 받은 새 결과로 온전한 옛 결과를 덮지 않는다.
+  const refresh = (): Promise<RawCollection> => collectOnce(api, scope, key, cache).then((raw) => {
+    if (raw.agendaRows || raw.failed) throw new Error("일부만 받은 수집 결과는 보관하지 않는다");
+    return raw;
+  });
+  const kept = cache?.getOrRevalidate<RawCollection>(key, refresh, ttl);
+  const age = kept ? (Date.now() - kept.collectedAt) / 1000 : 0;
+  const maxStale = ttl === COLLECTION_TTL_SECONDS ? MAX_STALE_SECONDS : MAX_STALE_CLOSED_SECONDS;
+  const usable = kept && age <= maxStale ? kept : undefined;
+  const raw = usable ?? await collectOnce(api, scope, key, cache);
+  const cacheUse: CacheUse = !usable ? "miss" : age > ttl ? "stale" : "hit";
+  return { ...raw, period: clipped(period, raw.resumeFrom), cacheUse };
 }
 
 /**
@@ -338,7 +364,7 @@ function periodContinuation(period: MeetingPeriod, params: AgendaParams): Record
 
 /** 회의 묶음의 공통 안내와 범위 표시 (본회의·위원회 목록과 소위원회 병합이 함께 쓴다) */
 export function agendaMeta(collected: AgendaCollection, params: AgendaParams): Record<string, unknown> {
-  const { period, ages, agendaRows, failed, partialCounts } = collected;
+  const { period, ages, agendaRows, failed, partialCounts, cacheUse, collectedAt, requests, rows } = collected;
   const { notice: clipped, period_days: periodDays, period_years: periodYears, ...continuation } = periodContinuation(period, params);
   const notices = [
     ...(clipped ? [String(clipped)] : []),
@@ -367,6 +393,8 @@ export function agendaMeta(collected: AgendaCollection, params: AgendaParams): R
     ...(Object.keys(coverage).length > 0 ? { coverage } : {}),
     ...(notices.length > 0 ? { notice: notices.join(" ") } : {}),
     ...(failed ? { section_errors: failed } : {}),
+    // 느린 첫 조회와 캐시 응답을 가르고, 자료가 언제 것인지 알 수 있게 한다
+    collection: { cache: cacheUse, collected_at: new Date(collectedAt).toISOString(), upstream_requests: requests, agenda_rows: rows },
   };
 }
 

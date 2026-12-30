@@ -79,3 +79,23 @@ describe("도구별 안내", () => {
     expect(hintsFor("no_such_tool", {}, { total: 0 }, "lite")).toEqual({});
   });
 });
+
+describe("의안 상세: 대안반영폐기된 원안에는 표결 조회를 권하지 않는다 (1.1.16 검토)", () => {
+  const next = (payload: Record<string, unknown>): string => (hintsFor("bill_detail", { bill_id: "2203072" }, payload, "full").next ?? []).join("\n");
+
+  it.each([
+    ["처리상태", { detail: { 처리상태: "본회의 대안반영폐기" } }],
+    ["본회의 결과", { lifecycle: { 본회의_결과: "대안반영폐기" } }],
+    ["소관위 처리결과", { lifecycle: { 소관위_처리결과: "대안반영폐기" } }],
+  ])("%s로 알 수 있으면 대안에서 표결했다고 안내한다", (_label, payload) => {
+    const lines = next(payload);
+    expect(lines).not.toContain('type="vote"');
+    expect(lines).toContain("대안");
+    expect(lines).toContain('bill_type=\"all\"');
+  });
+
+  it("그 밖의 의안에는 전과 같이 표결 조회를 안내한다", () => {
+    expect(next({ detail: { 처리상태: "본회의 원안가결" } })).toContain('assembly_session(type="vote", bill_id="2203072")');
+    expect(next({})).toContain('type="vote"');
+  });
+});

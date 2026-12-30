@@ -96,16 +96,21 @@ const META_KEYS: ReadonlySet<string> = new Set([
   "period", "query", "notice", "bill_id", "petition_id", "page", "size", "api", "name",
   // 입력을 되돌려 주거나 조회 과정을 설명하는 값은 결과가 아니다
   "keywords", "keyword_totals", "ignored_filters", "fields", "coverage",
-  "ages", "sources", "requested_period", "suggestions", "next_args", "next_page_args", "next_period_args", "related_scope",
+  "ages", "sources", "requested_period", "suggestions", "collection", "retry_cursor", "next_args", "next_page_args", "next_period_args", "related_scope",
 ]);
 
-/** 도구가 coverage로 "전체 total건 중 returned건만 담았다"고 알린 항목이 있는지 */
+/**
+ * 도구가 coverage로 "전체 total건 중 returned건만 담았다"고 알린 항목이 있는지.
+ * 쪽으로 나눠 주는 목록의 마지막 쪽(from이 있고 remaining이 0)은 이 쪽으로 목록이 끝난 것이라 일부가 아니다.
+ * 그것까지 일부로 치면 끝까지 다 받은 호출자가 마지막 응답의 상태만 보고 덜 받았다고 읽는다.
+ */
 function hasPartialCoverage(payload: Payload): boolean {
   const coverage = payload.coverage;
   if (!coverage || typeof coverage !== "object" || Array.isArray(coverage)) return false;
   return Object.values(coverage).some((entry) => {
-    const { total, returned } = (entry ?? {}) as { total?: unknown; returned?: unknown };
-    return typeof total === "number" && typeof returned === "number" && returned < total;
+    const { total, returned, from, remaining } = (entry ?? {}) as { total?: unknown; returned?: unknown; from?: unknown; remaining?: unknown };
+    const lastPage = typeof from === "number" && remaining === 0;
+    return typeof total === "number" && typeof returned === "number" && returned < total && !lastPage;
   });
 }
 

@@ -16,8 +16,18 @@ import { lawNamesOfAlias } from "./law-aliases.js";
 export interface LawNameSuggestion {
   /** 그대로 bill_name에 넣을 수 있는 법률명 */
   readonly bill_name: string;
-  /** 후보를 찾느라 본 의안 가운데 이 법률의 의안 수 */
+  /**
+   * 후보를 찾느라 본 의안(앞 100건) 가운데 이 법률의 의안 수. 그 법률명의 의안 수이지,
+   * 별칭이 가리키는 특정 개정안만 센 수가 아니다.
+   */
   readonly bills: number;
+  /** 본 것이 검색 결과의 일부다: 실제 의안 수는 bills보다 많을 수 있다 */
+  readonly at_least?: true;
+  /**
+   * 본 의안 가운데 이 법률의 폐지법률안 수. 의안이 검색된다는 것과 그 법률이 지금 시행 중이라는 것은 다르다
+   * (단통법은 폐지안이 가결되어 폐지됐다). 현행 여부는 이 서버의 자료가 아니므로 폐지안이 있다는 사실만 알린다.
+   */
+  readonly repeal_bills?: number;
 }
 
 const SAMPLE_SIZE = 100;
@@ -40,6 +50,15 @@ export function lawNameOf(billName: string): string {
   return amended !== bare ? amended : bare.replace(/안$/, "");
 }
 
+const isRepeal = (billName: string): boolean => /폐지법률안(\([^)]*\))?\s*$/.test(billName);
+
+/** 본 의안들에서 한 법률의 의안 수와 폐지법률안 수 */
+function tally(billNames: readonly string[], lawName: string): { readonly bills: number; readonly repeal_bills?: number } {
+  const own = billNames.filter((billName) => lawNameOf(billName) === lawName);
+  const repeals = own.filter(isRepeal).length;
+  return { bills: own.length, ...(repeals > 0 ? { repeal_bills: repeals } : {}) };
+}
+
 /** 법률명에서 띄어쓰기와 이음말을 뺀 꼴: "중대재해 처벌 등에 관한 법률" → "중대재해처벌법률" */
 function squeeze(lawName: string): string {
   return lawName.replace(/\s+/g, "").replace(/등에관한|에관한|및/g, "");
@@ -58,12 +77,17 @@ async function candidates(api: ApiClient, query: string, core: string, kind: str
   const result = await api.fetchOpenAssembly(API_CODES.ALL_BILLS, {
     ERACO: `제${String(age)}대`, BILL_NM: query, pIndex: 1, pSize: SAMPLE_SIZE,
   });
-  const names = result.rows.map((row) => lawNameOf(String(row.BILL_NM ?? ""))).filter((lawName) => matches(lawName, core, kind));
-  const counts = names.reduce((acc, lawName) => new Map(acc).set(lawName, (acc.get(lawName) ?? 0) + 1), new Map<string, number>());
-  return [...counts]
-    .sort(([, a], [, b]) => b - a)
-    .slice(0, MAX_SUGGESTIONS)
-    .map(([bill_name, bills]) => ({ bill_name, bills }));
+  const billNames = result.rows.map((row) => String(row.BILL_NM ?? ""));
+  const lawNames = [...new Set(billNames.map(lawNameOf).filter((lawName) => matches(lawName, core, kind)))];
+  return lawNames
+    .map((lawName) => ({ bill_name: lawName, ...tally(billNames, lawName), ...partial(result) }))
+    .sort((a, b) => b.bills - a.bills)
+    .slice(0, MAX_SUGGESTIONS);
+}
+
+/** 표본이 검색 결과를 다 담지 못했으면 센 수는 하한이다 */
+function partial(result: { readonly totalCount: number; readonly rows: readonly unknown[] }): { readonly at_least?: true } {
+  return result.totalCount > result.rows.length ? { at_least: true } : {};
 }
 
 /** 별칭 표의 법률명 가운데 이 대수에 의안이 있는 것. 의안 수는 그 법률명으로 찾은 표본에서 센다. */
@@ -72,7 +96,7 @@ async function aliasCandidates(api: ApiClient, lawNames: readonly string[], age:
     const result = await api.fetchOpenAssembly(API_CODES.ALL_BILLS, {
       ERACO: `제${String(age)}대`, BILL_NM: lawName, pIndex: 1, pSize: SAMPLE_SIZE,
     });
-    return { bill_name: lawName, bills: result.rows.filter((row) => lawNameOf(String(row.BILL_NM ?? "")) === lawName).length };
+    return { bill_name: lawName, ...tally(result.rows.map((row) => String(row.BILL_NM ?? "")), lawName), ...partial(result) };
   }));
   return found.filter((suggestion) => suggestion.bills > 0);
 }

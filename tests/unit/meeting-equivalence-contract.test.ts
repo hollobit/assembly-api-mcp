@@ -115,7 +115,8 @@ describe.each(KINDS)("계약 6 — $type: 같은 기간은 어떻게 적든 같�
   });
 
   it("첫 응답의 상태와 기간도 표기에 따라 달라지지 않는다", async () => {
-    const strip = (r: Result): Result => ({ ...r, next_period_args: undefined });
+    // collection(수집 시각·캐시 여부)은 요청이 같아도 달라진다
+    const strip = (r: Result): Result => ({ ...r, next_period_args: undefined, collection: undefined });
     expect(strip(await call(kind, { date_from: "2025", page_size: 50 }))).toEqual(strip(await call(kind, { date_from: "2025", date_to: "2025", page_size: 50 })));
   });
 });
