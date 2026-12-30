@@ -261,7 +261,11 @@ export async function collectAgendaMeetings(
   return { ...raw, period: clipped(period, raw.resumeFrom) };
 }
 
-/** 지금 수집 중인 조건. 같은 조건의 요청이 겹치면 한 번만 수집하고 결과를 함께 쓴다 (API 클라이언트별) */
+/**
+ * 지금 수집 중인 조건. 같은 조건의 요청이 겹치면 한 번만 수집하고 결과를 함께 쓴다.
+ * 함께 쓰는 범위는 끝난 결과를 함께 쓰는 범위(캐시)와 같다: HTTP 서버는 세션마다 API 클라이언트가 따로 있어도
+ * 캐시는 하나이므로, 서로 다른 접속의 첫 동시 요청도 한 번만 수집한다. 캐시가 없으면(체험 모드) 클라이언트별이다.
+ */
 const inFlight = new WeakMap<object, Map<string, Promise<RawCollection>>>();
 
 /**
@@ -269,8 +273,9 @@ const inFlight = new WeakMap<object, Map<string, Promise<RawCollection>>>();
  * 각자 다시 수집하지 않고 진행 중인 수집을 기다린다.
  */
 function collectOnce(api: ApiClient, scope: CollectionScope, key: string, cache: ApiClient["cache"] | undefined): Promise<RawCollection> {
-  const pending = inFlight.get(api) ?? new Map<string, Promise<RawCollection>>();
-  inFlight.set(api, pending);
+  const owner: object = cache ?? api;
+  const pending = inFlight.get(owner) ?? new Map<string, Promise<RawCollection>>();
+  inFlight.set(owner, pending);
   const running = pending.get(key);
   if (running) return running;
   const started = Date.now();

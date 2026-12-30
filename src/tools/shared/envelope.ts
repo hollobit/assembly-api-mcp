@@ -8,6 +8,7 @@
  */
 
 import { API_KEY_GUIDE, KEYLESS_ROW_LIMIT } from "../../config.js";
+import { fitPagedLists, NEXT_PAGE_PREFIX, resumeAfterCut, type PagedFit } from "./paged-fit.js";
 
 export type Payload = Record<string, unknown>;
 
@@ -32,6 +33,10 @@ export interface EnvelopeContext {
   readonly maxChars?: number;
   /** 호출자가 요청한 쪽 번호·크기. 응답을 줄였을 때 이어받을 위치를 계산하는 데 쓴다. */
   readonly paging?: { readonly page?: number; readonly pageSize?: number };
+  /** 이 응답에서 page/page_size로 이어 받는 목록의 위치들. 주지 않으면 최상위 items 하나다. */
+  readonly pagedLists?: (payload: Payload) => readonly string[];
+  /** 목록이 줄면 그 목록에 딸린 값(부가 자료 등)을 다시 맞추는 도구의 마무리 */
+  readonly finish?: (payload: Payload) => Payload;
 }
 
 /** 응답 최대 길이(문자). 넘으면 가장 큰 목록부터 줄인다. */
@@ -89,7 +94,7 @@ const META_KEYS: ReadonlySet<string> = new Set([
   "period", "query", "notice", "bill_id", "petition_id", "page", "size", "api", "name",
   // 입력을 되돌려 주거나 조회 과정을 설명하는 값은 결과가 아니다
   "keywords", "keyword_totals", "ignored_filters", "fields", "coverage",
-  "ages", "sources", "requested_period", "next_args", "next_page_args", "next_period_args", "related_scope",
+  "ages", "sources", "requested_period", "suggestions", "next_args", "next_page_args", "next_period_args", "related_scope",
 ]);
 
 /** 도구가 coverage로 "전체 total건 중 returned건만 담았다"고 알린 항목이 있는지 */
@@ -120,8 +125,7 @@ const LIMITED_EMPTY_HINT =
 const LIMITED_PAGE_HINT =
   "체험 모드에서는 조건마다 앞의 5건까지만 받을 수 있어 이 쪽은 비어 있습니다. 자료가 끝났다는 뜻이 아닙니다. 쪽을 더 넘기지 말고 인증키를 설정해 다시 조회하세요.";
 
-/** hints.ts의 다음 페이지 안내 접두어 */
-export const NEXT_PAGE_PREFIX = "다음 페이지";
+export { NEXT_PAGE_PREFIX, resumeAfterCut };
 
 const INCOMPLETE_HINT =
   "일부 조회가 실패했습니다. 자료가 없다고 단정하지 말고, 실패한 항목(error)을 확인해 다시 조회하세요.";
@@ -143,7 +147,7 @@ interface ArrayRef {
 }
 
 /** 최상위와 한 단계 아래에서 가장 큰 배열을 찾는다. */
-function largestArray(payload: Payload): ArrayRef | undefined {
+function largestArray(payload: Payload, locked: ReadonlySet<string>): ArrayRef | undefined {
   const refs: ArrayRef[] = [];
   for (const [key, value] of Object.entries(payload)) {
     if (Array.isArray(value)) {
@@ -156,7 +160,7 @@ function largestArray(payload: Payload): ArrayRef | undefined {
       }
     }
   }
-  return refs.filter((r) => r.length > 1).sort((a, b) => b.size - a.size)[0];
+  return refs.filter((r) => r.length > 1 && !locked.has(r.path.join("."))).sort((a, b) => b.size - a.size)[0];
 }
 
 function cutArray(payload: Payload, ref: ArrayRef, keep: number): Payload {
@@ -169,11 +173,16 @@ function cutArray(payload: Payload, ref: ArrayRef, keep: number): Payload {
 }
 
 /** 길이 제한을 넘으면 가장 큰 목록을 절반씩 줄이고, 줄인 건수를 truncated에 남긴다. */
-export function shrinkToFit(payload: Payload, maxChars: number = MAX_RESPONSE_CHARS): Payload {
+export function shrinkToFit(
+  payload: Payload,
+  maxChars: number = MAX_RESPONSE_CHARS,
+  /** 이미 이어받을 위치에 맞춰 줄인 쪽 목록. 여기서 더 줄이면 그 위치가 틀어지므로 건드리지 않는다. */
+  locked: ReadonlySet<string> = new Set(),
+): Payload {
   let current = payload;
   const omitted: Record<string, number> = {};
   for (let round = 0; round < MAX_SHRINK_ROUNDS && JSON.stringify(current).length > maxChars; round += 1) {
-    const target = largestArray(current);
+    const target = largestArray(current, locked);
     if (!target) break;
     const keep = Math.max(1, Math.floor(target.length / 2));
     const label = target.path.join(".");
@@ -186,95 +195,88 @@ export function shrinkToFit(payload: Payload, maxChars: number = MAX_RESPONSE_CH
   const resized = typeof current.returned === "number" && Array.isArray(items) && omitted.items !== undefined
     ? { ...current, returned: items.length }
     : current;
+  // 쪽 목록을 먼저 줄인 응답이면 그 기록에 더한다
+  const prior = truncatedOf(payload);
   return {
     ...resized,
     truncated: {
-      omitted,
-      message: "응답이 길어 일부 항목을 뺐습니다. page_size를 줄이거나 조건을 좁혀 다시 조회하세요.",
+      omitted: { ...prior?.omitted, ...omitted },
+      message: prior?.message ?? "응답이 길어 일부 항목을 뺐습니다. page_size를 줄이거나 조건을 좁혀 다시 조회하세요.",
+    },
+  };
+}
+
+type Truncated = { readonly omitted: Readonly<Record<string, number>>; readonly message: string };
+
+function truncatedOf(payload: Payload): Truncated | undefined {
+  return payload.truncated as Truncated | undefined;
+}
+
+/** 쪽 안내를 뺀 나머지 next 줄 */
+function otherNextLines(payload: Payload): readonly unknown[] {
+  return Array.isArray(payload.next)
+    ? (payload.next as readonly unknown[]).filter((l) => typeof l !== "string" || !l.startsWith(NEXT_PAGE_PREFIX))
+    : [];
+}
+
+/** 이 응답에서 page/page_size로 이어 받는 목록들. 이어받을 수 없는 응답이면 없다. */
+function pagedPaths(wrapped: Payload, context: EnvelopeContext): readonly string[] {
+  const pageable = !context.keyless && context.paging !== undefined && context.hints?.noPaging !== true;
+  if (!pageable) return [];
+  return context.pagedLists?.(wrapped) ?? (Array.isArray(wrapped.items) ? ["items"] : []);
+}
+
+/**
+ * 쪽 목록을 함께 줄인 응답에 이어받을 위치를 싣는다.
+ * 원래의 다음 쪽 안내(page+1)는 줄어든 목록을 건너뛰므로 지우고, 모든 목록의 다음 행을 가리키는 위치로 바꾼다.
+ */
+function applyPagedFit(wrapped: Payload, fit: PagedFit, context: EnvelopeContext): Payload {
+  const paths = Object.keys(fit.omitted);
+  const cut = Object.values(fit.omitted).reduce((sum, n) => sum + n, 0);
+  const items = fit.payload.items;
+  const kept = Array.isArray(items) ? items.length : 0;
+  const total = typeof wrapped.total === "number" ? wrapped.total : undefined;
+  const pageSize = context.paging?.pageSize ?? (kept + (fit.omitted.items ?? 0));
+  // items 하나뿐이고 전체 건수가 이미 다 실렸다면 이어받을 것이 없다
+  const done = paths.length === 1 && paths[0] === "items" && total !== undefined
+    && total <= ((context.paging?.page ?? 1) - 1) * pageSize + kept;
+  const next = done ? otherNextLines(wrapped) : [...otherNextLines(wrapped), fit.line];
+  const what = paths.length > 1 || paths[0] !== "items"
+    ? `쪽 목록(${paths.join(", ")})을 모두 같은 위치까지만 남기고 ${String(cut)}건을 뺐습니다`
+    : `이 쪽에서 ${String(cut)}건을 뺐습니다`;
+  const { next: _oldNext, ...rest } = fit.payload;
+  return {
+    ...rest,
+    ...(typeof rest.returned === "number" && Array.isArray(items) ? { returned: kept } : {}),
+    ...(next.length > 0 ? { next } : {}),
+    truncated: {
+      omitted: fit.omitted,
+      message: done
+        ? `응답이 길어 ${what}. page_size를 줄여 처음부터 다시 조회하세요.`
+        : `응답이 길어 ${what}. 빠진 항목은 next의 "${fit.line}"(next_args)로 이어 받으세요. 이 응답의 다음 행부터 시작하므로 그대로 이어 붙이면 됩니다. page만 1 올리면 건너뜁니다.`,
     },
   };
 }
 
 /**
- * 목록을 줄인 뒤 이어받을 위치를 계산한다.
- *
- * 쪽은 (쪽 번호, 쪽 크기)로만 가리킬 수 있어, 다음 행의 위치가 새 쪽 크기로 나누어떨어져야 한다.
- * 남은 건수를 그대로 두고 맞는 크기를 찾으면 없을 때가 있고, 그때 같은 범위를 처음부터 다시 받게 하면
- * 이 응답과 다음 응답에 같은 행이 실린다(받은 것을 버려야 한다는 것을 자동 수집기는 알 수 없다).
- * 그래서 순서를 뒤집는다: 다음 위치를 나누는 크기가 나오도록 남길 건수(keep)를 조금 더 줄인다.
- * 이어 받는 응답은 늘 이 응답의 다음 행부터 시작한다. keep은 fit의 절반보다 많다.
+ * 쪽으로 이어받을 수 없는 응답에서 items가 줄었다. 원래의 다음 쪽 안내(page+1)는 줄어든 만큼을 건너뛰므로 지운다.
  */
-export function resumeAfterCut(
-  page: number,
-  pageSize: number,
-  fit: number,
-): { readonly keep: number; readonly pageSize: number; readonly page: number } {
-  const start = (page - 1) * pageSize;
-  for (let size = fit; size > 1; size -= 1) {
-    const keep = fit - ((start + fit) % size);
-    if (keep >= size) return { keep, pageSize: size, page: (start + keep) / size + 1 };
-  }
-  return { keep: fit, pageSize: 1, page: start + fit + 1 };
-}
-
-interface Resume {
-  /** 이 쪽에 남길 건수 (길이에 맞춰 줄인 것보다 적을 수 있다) */
-  readonly keep: number;
-  /** 이어받기 안내. 더 받을 것이 없으면 없다 */
-  readonly line?: string;
-}
-
-/** 줄어든 items에 맞는 이어받기 위치. 쪽으로 이어받을 수 없으면 undefined. */
-function resumeOf(
-  paging: EnvelopeContext["paging"],
-  fit: number,
-  cut: number,
-  total: number | undefined,
-): Resume | undefined {
-  const page = paging?.page ?? 1;
-  // 크기를 주지 않은 1쪽 요청은 줄이기 전 건수가 곧 쪽 크기다
-  const pageSize = paging?.pageSize ?? (page === 1 ? fit + cut : undefined);
-  if (pageSize === undefined || fit < 1) return undefined;
-  const resume = resumeAfterCut(page, pageSize, fit);
-  if (total !== undefined && total <= (page - 1) * pageSize + resume.keep) return { keep: resume.keep };
-  return { keep: resume.keep, line: `${NEXT_PAGE_PREFIX}: page_size=${String(resume.pageSize)}, page=${String(resume.page)}` };
-}
-
-/**
- * items를 줄인 응답은 "이 쪽을 다 봤다"가 아니다.
- * 원래의 다음 쪽 안내(page+1)를 지우고, 줄어든 크기에 맞는 위치로 바꾼다.
- */
-function repairPaging(shrunk: Payload, context: EnvelopeContext): Payload {
-  const truncated = shrunk.truncated as { omitted: Record<string, number>; message: string } | undefined;
-  const fitCut = truncated?.omitted.items;
-  if (!truncated || fitCut === undefined || !Array.isArray(shrunk.items)) return shrunk;
-
-  const total = typeof shrunk.total === "number" ? shrunk.total : undefined;
-  const pageable = !context.keyless && context.paging !== undefined && context.hints?.noPaging !== true;
-  const resume = pageable ? resumeOf(context.paging, shrunk.items.length, fitCut, total) : undefined;
-  const line = resume?.line;
-  // 이어받을 위치에 맞추느라 더 줄였으면 그만큼 뺀 건수에 더한다
-  const items = resume ? shrunk.items.slice(0, resume.keep) : shrunk.items;
-  const cut = fitCut + (shrunk.items.length - items.length);
-  const kept = Array.isArray(shrunk.next)
-    ? (shrunk.next as readonly unknown[]).filter((l) => typeof l !== "string" || !l.startsWith(NEXT_PAGE_PREFIX))
-    : [];
-  const next = line ? [...kept, line] : kept;
+function dropStalePaging(shrunk: Payload): Payload {
+  const truncated = truncatedOf(shrunk);
+  const cut = truncated?.omitted.items;
+  if (!truncated || cut === undefined) return shrunk;
+  const kept = otherNextLines(shrunk);
   const { next: _oldNext, ...rest } = shrunk;
   return {
     ...rest,
-    items,
-    ...(typeof rest.returned === "number" ? { returned: items.length } : {}),
-    // 성공 응답이지만 이 쪽의 일부만 담겼다는 것을 상태로도 드러낸다
-    ...(rest.status === "OK" ? { status: "TRUNCATED" } : {}),
-    ...(next.length > 0 ? { next } : {}),
-    truncated: {
-      omitted: { ...truncated.omitted, items: cut },
-      message: line
-        ? `응답이 길어 이 쪽에서 ${String(cut)}건을 뺐습니다. 빠진 항목은 next의 "${line}"(next_args)로 이어 받으세요. 이 응답의 다음 행부터 시작하므로 그대로 이어 붙이면 됩니다. page만 1 올리면 건너뜁니다.`
-        : `응답이 길어 이 쪽에서 ${String(cut)}건을 뺐습니다. page_size를 줄여 처음부터 다시 조회하세요.`,
-    },
+    ...(kept.length > 0 ? { next: kept } : {}),
+    truncated: { ...truncated, message: `응답이 길어 이 쪽에서 ${String(cut)}건을 뺐습니다. page_size를 줄여 처음부터 다시 조회하세요.` },
   };
+}
+
+/** 무엇이든 뺀 응답은 "다 담았다"가 아니다. 성공 응답이어도 상태로 드러낸다. */
+function markTruncated(payload: Payload): Payload {
+  return truncatedOf(payload) && payload.status === "OK" ? { ...payload, status: "TRUNCATED" } : payload;
 }
 
 /**
@@ -337,7 +339,24 @@ export function wrapSuccess(payload: Payload, context: EnvelopeContext): Payload
     ...(hint ? { hint } : {}),
     ...(next && next.length > 0 ? { next } : {}),
   };
-  return syncCoverage(repairPaging(shrinkToFit(wrapped, context.maxChars), context));
+  return fitToLength(wrapped, context);
+}
+
+/**
+ * 길이 제한에 맞춘다. 쪽 목록은 함께 줄여 이어받을 위치를 남기고(paged-fit),
+ * 그래도 길거나 쪽 목록이 없으면 가장 큰 목록부터 절반씩 줄인다. 줄인 목록에 딸린 값은 도구의 finish가 다시 맞춘다.
+ */
+function fitToLength(wrapped: Payload, context: EnvelopeContext): Payload {
+  const finish = context.finish ?? ((payload: Payload) => payload);
+  const maxChars = context.maxChars ?? MAX_RESPONSE_CHARS;
+  const paths = pagedPaths(wrapped, context);
+  const fit = paths.length > 0
+    ? fitPagedLists({ payload: wrapped, paths, page: context.paging?.page ?? 1, pageSize: context.paging?.pageSize, maxChars, finish })
+    : undefined;
+  const fitted = finish(fit ? applyPagedFit(wrapped, fit, context) : wrapped);
+  const shrunk = shrinkToFit(fitted, maxChars, new Set(fit ? paths : []));
+  const settled = shrunk === fitted ? fitted : finish(fit ? shrunk : dropStalePaging(shrunk));
+  return syncCoverage(markTruncated(settled));
 }
 
 /** 오류 결과({error, code, …})를 봉투 형식으로 바꾼다. */

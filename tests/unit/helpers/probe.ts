@@ -97,7 +97,7 @@ export const EVERY = "*";
 const SKIP_PARAMS = new Set(["KEY", "Type", "pIndex", "pSize"]);
 
 /** 어느 도구가 읽어도 값이 있도록 흔한 필드를 채우고, 요청 인자를 그대로 되돌린 행 */
-function genericRow(params: URLSearchParams, index: number): Record<string, unknown> {
+export function genericRow(params: URLSearchParams, index: number): Record<string, unknown> {
   // 날짜 조건은 접두(2026, 2026-03)로 보내므로 행에는 그 기간의 첫날을 채운다
   const fullDate = (value: string): string =>
     /^\d{4}$/.test(value) ? `${value}-01-01` : /^\d{4}-\d{2}$/.test(value) ? `${value}-01` : value;

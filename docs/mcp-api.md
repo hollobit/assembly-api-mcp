@@ -1,6 +1,6 @@
 # MCP 도구가 쓰는 국회 API 코드
 
-> 기준: v1.1.14 (2026-12-30)
+> 기준: v1.1.15 (2026-12-30)
 > API명과 필수 인자는 서버에 내장된 카탈로그(`src/api/catalog.generated.ts`)의 값입니다.
 > 도구의 인자와 동작은 [tool-mapping.md](tool-mapping.md)를 참조하세요.
 
@@ -201,7 +201,7 @@ API를 호출하지 않고 내장 카탈로그에서 찾습니다. 카탈로그�
 | `ALLNASPBLM` | 국회발간물 통합 API | - | source="publications" (국회 발간물) |
 | `ALLNAFIPBLM` | 국회미래연구원 제공 자료 통합 API | - | source="future" (국회미래연구원) |
 
-`source`를 생략하면 다섯 곳을 모두 검색합니다.
+`source`를 생략하면 다섯 곳을 모두 검색합니다. 기관별 목록은 같은 `page`·`page_size`로 함께 넘어갑니다. 응답이 길어 줄일 때는 모든 기관을 같은 건수까지만 남기고(`TRUNCATED`), 다음 쪽은 그다음 행에서 시작합니다(v1.1.15). `total`은 기관별 총수의 합이며 어느 쪽에서든 같습니다.
 
 ### 11. get_nabo
 

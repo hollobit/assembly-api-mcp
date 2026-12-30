@@ -14,6 +14,7 @@ import { type ApiClient } from "../../api/client.js";
 import { API_CODES, CURRENT_AGE } from "../../api/codes.js";
 import { invalidParameter } from "../../api/errors.js";
 import { PROPOSER_KIND_BY_TYPE } from "./bill-track.js";
+import { suggestLawNames, type LawNameSuggestion } from "./bill-suggest.js";
 
 type Row = Readonly<Record<string, unknown>>;
 type Args = Readonly<Record<string, unknown>>;
@@ -190,12 +191,26 @@ function assertPendingAge(status: BillStatus | undefined, age: number | undefine
   );
 }
 
+/**
+ * 의안명 검색이 0건이면 약칭일 수 있다. 정식 법률명 후보를 찾아 본다.
+ * 후보 찾기는 덤이므로 실패해도 원래의 0건 응답을 그대로 낸다.
+ */
+async function suggestionsFor(api: ApiClient, params: SearchParams, total: number): Promise<readonly LawNameSuggestion[]> {
+  if (total > 0 || !params.bill_name || params.lang === "en" || (params.page ?? 1) > 1) return [];
+  try {
+    return await suggestLawNames(api, params.bill_name, params.age);
+  } catch {
+    return [];
+  }
+}
+
 export async function handleSearch(api: ApiClient, params: SearchParams, maxPageSize: number): Promise<ToolText> {
   const route = selectSearchRoute({ ...params });
   if (route.key !== SEARCH_ROUTES.all.key) assertPendingAge(params.status, params.age);
 
   const result = await api.fetchOpenAssembly(route.apiCode, buildQuery(route, params, maxPageSize));
   const format = route.key === SEARCH_ROUTES.recentEnglish.key ? formatEnglishRow : formatSearchRow;
+  const suggestions = await suggestionsFor(api, params, result.totalCount);
   return {
     content: [{
       type: "text" as const,
@@ -203,6 +218,12 @@ export async function handleSearch(api: ApiClient, params: SearchParams, maxPage
         total: result.totalCount,
         items: result.rows.map(format),
         ...(route.notice ? { notice: route.notice } : {}),
+        ...(suggestions.length > 0
+          ? {
+              suggestions,
+              hint: `붙여 쓴 약칭으로 보입니다. 의안명에는 정식 법률명이 쓰입니다. 후보(suggestions)로 다시 검색하세요: assembly_bill(bill_name="${suggestions[0].bill_name}"). 후보는 같은 대수의 통합 검색에서 찾은 제안이며 검색 결과가 아닙니다.`,
+            }
+          : {}),
       }),
     }],
   };

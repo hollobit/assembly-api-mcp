@@ -219,6 +219,46 @@ async function checkCutPages(args: Record<string, unknown>, pageSize: number): P
   process.stdout.write(`  줄어든 쪽 ${label}: 회의 ${String(ids.length)}건, 설명서 ${String(urls.length)}건, 줄어든 응답 ${String(cut)}개\n`);
 }
 
+const fullRunner = createToolRunner({ ...loadConfig(), profile: "full" });
+const RESEARCH_ORGS = ["library", "research", "budget", "publications", "future"] as const;
+
+/** next_args만 따라 연구자료를 끝까지 받는다: 기관별 행, 응답마다의 total, 뺐는데 OK인 응답 수 */
+async function followResearch(keyword: string, pageSize: number): Promise<{ rows: Record<string, string[]>; totals: number[]; cutButOk: number; steps: number }> {
+  const rows: Record<string, string[]> = {};
+  const totals: number[] = [];
+  let cutButOk = 0;
+  let steps = 0;
+  let next: Record<string, unknown> | undefined = { keyword, page_size: pageSize };
+  for (; next && steps < MAX_PAGES; steps += 1) {
+    const payload = (await fullRunner.run("research_data", next)).payload as Payload;
+    totals.push(Number(payload.total));
+    if (payload.truncated !== undefined && payload.status === "OK") cutButOk += 1;
+    for (const org of RESEARCH_ORGS) {
+      const items = ((payload[org] as { items?: Item[] } | undefined)?.items ?? []);
+      (rows[org] ??= []).push(...items.map((item) => `${String(item["제목"])}|${String(item["작성일"])}|${String(item["링크"])}`));
+    }
+    next = payload.next_args as Record<string, unknown> | undefined;
+  }
+  return { rows, totals, cutButOk, steps };
+}
+
+/** 계약 17·18: 기관별 목록이 줄어도 큰 쪽으로 받은 행이 작은 쪽으로 받은 행과 같고, total은 쪽마다 같다 */
+async function checkResearch(keyword: string): Promise<void> {
+  const base = await followResearch(keyword, 25);
+  const received = RESEARCH_ORGS.reduce((sum, org) => sum + base.rows[org].length, 0);
+  check(new Set(base.totals).size === 1, `연구자료 ${keyword}: total이 쪽마다 다르다 (${[...new Set(base.totals)].join(", ")})`);
+  check(base.totals[0] === received, `연구자료 ${keyword}: total ${String(base.totals[0])} ≠ 받은 ${String(received)}행`);
+  for (const size of [100, 97, 50]) {
+    const big = await followResearch(keyword, size);
+    for (const org of RESEARCH_ORGS) {
+      check(JSON.stringify(big.rows[org]) === JSON.stringify(base.rows[org]), `연구자료 ${keyword} ${String(size)}건씩 ${org}: ${String(big.rows[org].length)}행 ≠ 25건씩 ${String(base.rows[org].length)}행`);
+    }
+    check(big.cutButOk === 0, `연구자료 ${keyword} ${String(size)}건씩: 목록을 뺐는데 OK인 응답 ${String(big.cutButOk)}개`);
+    check(new Set(big.totals).size === 1, `연구자료 ${keyword} ${String(size)}건씩: total이 쪽마다 다르다`);
+  }
+  process.stdout.write(`  연구자료 ${keyword}: ${String(received)}행 (25건씩 ${String(base.steps)}쪽)\n`);
+}
+
 /** 계약 15: 다음 기간과 상세 다음 쪽이 이번에 쓴 옵션을 옮긴다 */
 async function checkCarriedOptions(): Promise<void> {
   const search = { meeting_type: "위원회", date_from: "2020-12-31", date_to: "2024-05-09", committee: "문화체육관광위원회", keyword: "게임산업진흥", include_explanations: true, page_size: 50 };
@@ -259,6 +299,7 @@ await checkCutPages({ meeting_type: "위원회", date_from: "2024" }, 69);
 await checkCutPages({ meeting_type: "위원회", date_from: "2025-11" }, 99);
 await checkCutPages({ meeting_type: "소위원회", date_from: "2025" }, 100);
 await checkCarriedOptions();
+for (const keyword of ["경제", "인공지능"]) await checkResearch(keyword);
 await checkEndDates("소위원회", "해양수산법안심사소위원회");
 await checkEndDates("위원회", "조세소위원회");
 await checkSingleStep("소위원회", "해양수산법안심사소위원회", 10);

@@ -48,6 +48,16 @@ export interface ApiResult {
 // Client
 // ---------------------------------------------------------------------------
 
+const inflightByCache = new WeakMap<Cache, Map<string, Promise<ApiResult>>>();
+
+function inflightOf(cache: Cache): Map<string, Promise<ApiResult>> {
+  const existing = inflightByCache.get(cache);
+  if (existing) return existing;
+  const created = new Map<string, Promise<ApiResult>>();
+  inflightByCache.set(cache, created);
+  return created;
+}
+
 export function createApiClient(config: AppConfig) {
   const { assemblyApiKey } = config.apiKeys;
   const keyless = !hasAssemblyKey(config);
@@ -81,8 +91,12 @@ export function createApiClient(config: AppConfig) {
     return STATIC_API_CODES.has(apiCode) ? config.cache.ttlStatic : config.cache.ttlDynamic;
   }
 
-  /** 요청 중복 제거: 동일 URL에 대해 진행 중인 Promise를 공유 (최대 100건) */
-  const inflight = new Map<string, Promise<ApiResult>>();
+  /**
+   * 요청 중복 제거: 같은 요청이 진행 중이면 그 Promise를 함께 쓴다 (최대 100건).
+   * 범위는 캐시와 같다: 캐시를 함께 쓰는 클라이언트(HTTP 서버의 세션들)는 진행 중인 요청도 함께 쓴다.
+   * 캐시는 인증 범위(키 있음·체험 모드)별로 따로이므로 서로 다른 범위의 결과가 섞이지 않는다.
+   */
+  const inflight = inflightOf(cache);
   const MAX_INFLIGHT = 100;
 
   /**

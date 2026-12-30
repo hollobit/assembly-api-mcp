@@ -27,6 +27,9 @@
 | 응답이 줄었을 때 `next`의 "같은 범위 다시 받기"를 보고 그 쪽을 버림 (1.1.14) | 다음 위치가 맞지 않으면 그 쪽의 첫 행부터 다시 안내 | 그 안내는 없어짐. 늘 "다음 페이지"이고 받은 응답을 그대로 이어 붙임. 줄어든 쪽은 전보다 몇 건 덜 담길 수 있음 |
 | `next_period_args`나 회의 상세 `next_args`에 옵션을 직접 다시 넣음 (1.1.14) | `include_explanations`·`age` 등이 빠져 있음 | 이번에 쓴 인자가 모두 들어 있음. 다시 넣지 않아도 됨 |
 | `audit_reports=[]`를 "결과보고서 없음"으로 읽음 (1.1.14) | 구분할 방법 없음 | `related_scope.audit_reports.unmatched`가 있으면 이름으로 잇지 못한 것. `same_year_committees`에서 바뀐 위원회 이름을 확인 |
+| `research_data`를 `next_args`로 끝까지 받음 (1.1.15) | 큰 쪽에서 기관별 목록이 따로 줄어 행이 빠지고 `status`는 `OK`. `total`은 쪽마다 줄어듦 | 줄어든 응답은 `TRUNCATED`이고 모든 기관이 같은 건수까지만 남음. `next_args`만 따라가면 전부 받음. `total`은 어느 쪽에서든 같음. 전에 쓰던 "25건 이하로 받기" 우회는 필요 없음 |
+| `truncated`가 있는 응답의 `status`를 `OK`로 기대 (1.1.15) | 쪽 목록(`items`)이 아닌 목록이 줄면 `OK` | 무엇이든 뺐으면 `TRUNCATED`(실패·체험 모드 상태가 먼저). 줄어든 쪽에 남는 건수는 전보다 많을 수 있음(절반씩 자르지 않음) |
+| `assembly_bill` 0건 응답의 필드를 고정으로 읽음 (1.1.15) | `total`·`items`·`hint` | 약칭 꼴 검색어면 `suggestions`가 더해짐. `status`는 그대로 `NOT_FOUND` |
 | 회의 목록의 첫 응답 `next_args`로 다음 기간을 조회 (1.1.13) | `next_args`는 늘 다음 기간 | `next_args`는 지금 실행할 한 단계: 다음 쪽이 남았으면 다음 쪽(`next_page_args`), 아니면 다음 기간(`next_period_args`). 쪽을 직접 넘긴다면 마지막 쪽 뒤에 `next_period_args`를 쓰고, 아니면 `next_args`만 따라가세요 |
 | 위원회·본회의·소위원회 목록이나 `conf_id` 상세에 `include_explanations=true`를 줌 (1.1.13) | 무시(`ignored_filters`에 표시) | `explanations`와 `related_scope`가 붙음 (없으면 빈 배열) |
 | 소위원회 회의 조회에 `date_from`을 줌 (1.1.10) | 전용 목록만 (일부 회의) | 위원회 회의 목록과 합친 결과. 항목에 `출처`가 붙고 건수가 늘어납니다 |
