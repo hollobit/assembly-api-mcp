@@ -733,6 +733,7 @@ BILL_NO  | BILL_NAME               | COMMITTEE  | PROC_RESULT
 | [docs/test-scenarios.md](docs/test-scenarios.md) | 도구별 확인 시나리오 |
 | [docs/mcp-design-analysis.md](docs/mcp-design-analysis.md) | MCP 도구 설계 분석 문서 (초기 설계 기록) |
 | [docs/legislative-lifecycle.md](docs/legislative-lifecycle.md) | 입법 라이프사이클 완전 가이드 — 입법 전/중/후 데이터 추적 |
+| [docs/benchmark/](docs/benchmark/README.md) | 성능 평가용 테스트 케이스 123건과 평가 기준, 국회 관련 MCP 비교, 검토 보고서 17건 |
 
 ## 문제 해결
 
